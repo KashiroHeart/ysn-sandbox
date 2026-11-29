@@ -338,7 +338,7 @@ body {
   pointer-events: none;
 }
 .hud > span { display: inline-flex; align-items: center; gap: 5px; opacity: .8; }
-.btn-back { pointer-events: auto; }   /* Test play のときだけ出す。操作説明はこの右に並ぶ */
+.btn-back { pointer-events: auto; }   /* カスタムステージのプレイのときだけ出す。操作説明はこの右に並ぶ */
 .hud > span > .key:last-of-type { margin-right: 3px; }
 
 /* ---------- ミス・クリアのダイアログ ---------- */

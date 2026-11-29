@@ -4,6 +4,8 @@
 // 難易度は Easy / Hard / Extreme。Extreme は生成に時間がかかるので、Easy / Hard とは別の Worker で作る。
 // Custom Mode は自分で作ったステージを遊ぶ。データ・編集の規則・コードは custom.js にある。
 // 編集画面の Test play はテスト開始位置（無ければスタート）から始め、ミス・クリアで FLASH_MS 後に編集画面へ自動で戻る。
+// カスタムステージのプレイ中は、左下のボタンか Esc で編集画面（Test play）・メニュー（メニューの Play）へ戻れる
+// （クリアもミスもできないステージを作れるので、抜け道を必ず用意する）。
 //
 // 画面は .app[data-screen] = title | play | miss | clear | menu | show-code | load-code | edit で切り替える。
 // ゲームは 60 tick/秒の固定ステップで進め、描画は requestAnimationFrame で tick の間を補間する。
@@ -56,7 +58,7 @@
   const codeIn = document.getElementById('code-in');
   const loadError = document.getElementById('load-error');
   const editUi = document.getElementById('editor');
-  const backToEditorButton = document.getElementById('back-to-editor');
+  const playBackButton = document.getElementById('play-back'); // プレイ中の左下。Test play は Back to editor、メニューの Play は Back to menu
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   let screen = 'title';
@@ -74,7 +76,8 @@
     loadScreen.hidden = next !== 'load-code';
     editUi.hidden = next !== 'edit';
     hud.hidden = next !== 'play';
-    backToEditorButton.hidden = !(next === 'play' && playFrom === 'test');
+    playBackButton.hidden = !(next === 'play' && (playFrom === 'test' || playFrom === 'custom'));
+    playBackButton.textContent = playFrom === 'test' ? 'Back to editor' : 'Back to menu';
     const result = next === 'miss' || next === 'clear';
     overlay.hidden = !result;
     overlay.toggleAttribute('data-flash', result && playFrom === 'test'); // Test play はボタンなしで出してすぐ戻る
@@ -279,6 +282,7 @@
       return;
     }
     if (custom) custom.replace(d); else custom = Custom.createEditor(d);
+    edited(); // 前のステージの Check の結果を消す
     save();
     openMenu();
   }
@@ -473,7 +477,9 @@
     show('edit');
   }
 
-  backToEditorButton.addEventListener('click', backToEditor);
+  playBackButton.addEventListener('click', () => {
+    if (playFrom === 'test') backToEditor(); else openMenu();
+  });
 
   editUi.addEventListener('click', (e) => {
     const toolButton = e.target.closest('button[data-tool]');
@@ -511,6 +517,10 @@
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'Escape' && playFrom === 'test' && ['play', 'miss', 'clear'].includes(screen)) {
       backToEditor();
+      return;
+    }
+    if (e.code === 'Escape' && playFrom === 'custom' && screen === 'play') {
+      openMenu();
       return;
     }
     if (screen === 'edit') {
