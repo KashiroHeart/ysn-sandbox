@@ -1,4 +1,4 @@
-// #16 Randactions の Custom Mode のデータ。盤面・編集の規則を持つ。
+// #16 Randactions の Custom Mode のデータ。盤面・編集の規則・Undo の履歴を持つ。
 // main.js（画面）とテストの両方で読み込む。DOM に触れないこと。core.js の後に読み込み、公開するものは self.RandactionsCustom に載せる。
 //
 // カスタムステージ d = { grid, start, goal, test }。grid は 25×22 のマスで、値は空き・四角・菱型だけ。
@@ -88,6 +88,61 @@
     }
   }
 
+  // ---------- 編集の履歴 ----------
+  // ロード中のステージ（data）と Undo の履歴を持つ。ボタンを押してから離すまでの 1 回の操作（begin〜end）を 1 手とし、
+  // 何も変わらなかった操作は数えない。version は data の中身が変わるたびに増える（Check の結果が古いかの判定に使う）
+  function createEditor(d = create(), limit = 200) {
+    const history = []; // 1 手前ごとの data の写し
+    let before = null;  // 操作中なら、始めたときの写し
+    const ed = {
+      data: d,
+      version: 0,
+      begin() {
+        if (before) ed.end();
+        before = clone(ed.data);
+      },
+      paint(tool, c, r) {
+        const alone = !before;
+        if (alone) ed.begin();
+        const changed = apply(ed.data, tool, c, r);
+        if (changed) ed.version++;
+        if (alone) ed.end();
+        return changed;
+      },
+      end() {
+        const snap = before;
+        before = null;
+        if (!snap || same(snap, ed.data)) return false;
+        history.push(snap);
+        if (history.length > limit) history.shift();
+        return true;
+      },
+      undo() {
+        if (before) ed.end();
+        if (!history.length) return false;
+        ed.data = history.pop();
+        ed.version++;
+        return true;
+      },
+      clear() {
+        if (before) ed.end();
+        const snap = clone(ed.data);
+        if (!clearAll(ed.data)) return false;
+        history.push(snap);
+        if (history.length > limit) history.shift();
+        ed.version++;
+        return true;
+      },
+      replace(next) {
+        before = null;
+        history.length = 0;
+        ed.data = next;
+        ed.version++;
+      },
+    };
+    return ed;
+  }
+
   // ---------- 遊ぶ ----------
   // core.js の step・solve・resetPlayer にそのまま渡せるステージ。grid は写しで、ゴールのマスを GOAL にする。
   // useTest ならテスト開始位置から（無ければスタートから）始める。始める位置が無ければ null
@@ -111,6 +166,6 @@
   }
 
   self.RandactionsCustom = {
-    TOOLS, create, clone, same, apply, clearAll, cellsBetween, toStage, canPlay, canTest, checkLabel,
+    TOOLS, create, clone, same, apply, clearAll, cellsBetween, createEditor, toStage, canPlay, canTest, checkLabel,
   };
 })();

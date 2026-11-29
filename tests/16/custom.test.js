@@ -147,3 +147,93 @@ test('checkLabel は判定の結果を文言にする', () => {
   assert.equal(C.checkLabel(Infinity), 'No route found');
   assert.equal(C.checkLabel(null), 'Too complex to check');
 });
+
+// ---------- 編集の履歴 ----------
+
+const cell = (e, c, r) => e.data.grid[r * R.COLS + c];
+
+test('begin〜end の 1 回の操作を 1 手として戻す', () => {
+  const e = C.createEditor();
+  e.begin(); e.paint('block', 1, 1); e.paint('block', 2, 1);
+  assert.equal(e.end(), true);
+  e.begin(); e.paint('diamond', 5, 5); e.end();
+  assert.equal(e.undo(), true);
+  assert.equal(cell(e, 5, 5), R.EMPTY);
+  assert.equal(cell(e, 2, 1), R.BLOCK);
+  assert.equal(e.undo(), true);
+  assert.ok(C.same(e.data, C.create()));
+  assert.equal(e.undo(), false);
+});
+
+test('何も変わらなかった操作は数えない', () => {
+  const e = C.createEditor();
+  e.paint('block', 1, 1);
+  e.begin(); e.paint('block', 1, 1);
+  assert.equal(e.end(), false);
+  assert.equal(e.undo(), true);
+  assert.equal(e.undo(), false);
+});
+
+test('begin の外の paint は 1 回で 1 手', () => {
+  const e = C.createEditor();
+  e.paint('block', 1, 1);
+  e.paint('block', 2, 1);
+  e.undo();
+  assert.equal(cell(e, 1, 1), R.BLOCK);
+  assert.equal(cell(e, 2, 1), R.EMPTY);
+});
+
+test('clear は 1 手で、Undo で戻る', () => {
+  const e = C.createEditor();
+  e.paint('block', 1, 1);
+  e.paint('start', 3, 3);
+  const before = C.clone(e.data);
+  assert.equal(e.clear(), true);
+  assert.ok(C.same(e.data, C.create()));
+  assert.equal(e.clear(), false);
+  e.undo();
+  assert.ok(C.same(e.data, before));
+});
+
+test('履歴は limit 手まで', () => {
+  const e = C.createEditor(C.create(), 3);
+  for (let c = 0; c < 5; c++) e.paint('block', c, 0);
+  let n = 0;
+  while (e.undo()) n++;
+  assert.equal(n, 3);
+  assert.equal(cell(e, 1, 0), R.BLOCK);
+  assert.equal(cell(e, 2, 0), R.EMPTY);
+});
+
+test('version は中身が変わったときだけ増える', () => {
+  const e = C.createEditor();
+  const v0 = e.version;
+  e.begin(); e.paint('block', 1, 1);
+  assert.equal(e.version, v0 + 1);
+  e.paint('block', 1, 1);
+  assert.equal(e.version, v0 + 1);
+  e.end();
+  e.undo();
+  assert.equal(e.version, v0 + 2);
+  e.undo();
+  assert.equal(e.version, v0 + 2);
+});
+
+test('replace は中身を置き換えて履歴を消す', () => {
+  const e = C.createEditor();
+  e.paint('block', 1, 1);
+  const d = C.create();
+  C.apply(d, 'goal', 9, 9);
+  const v = e.version;
+  e.replace(d);
+  assert.equal(e.data, d);
+  assert.equal(e.version, v + 1);
+  assert.equal(e.undo(), false);
+});
+
+test('操作の途中で undo すると、その操作を終えてから戻す', () => {
+  const e = C.createEditor();
+  e.begin(); e.paint('block', 1, 1);
+  assert.equal(e.undo(), true);
+  assert.ok(C.same(e.data, C.create()));
+});
