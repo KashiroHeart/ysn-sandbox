@@ -331,13 +331,14 @@ body {
   left: 16px;
   bottom: 16px;
   display: flex;
+  align-items: center;
   gap: 18px;
   color: var(--muted);
   font-size: 13px;
   pointer-events: none;
-  opacity: .8;
 }
-.hud > span { display: inline-flex; align-items: center; gap: 5px; }
+.hud > span { display: inline-flex; align-items: center; gap: 5px; opacity: .8; }
+.btn-back { pointer-events: auto; }   /* Test play のときだけ出す。操作説明はこの右に並ぶ */
 .hud > span > .key:last-of-type { margin-right: 3px; }
 
 /* ---------- ミス・クリアのダイアログ ---------- */
@@ -388,6 +389,10 @@ body {
   transform: translateY(-50%);
 }
 .dialog-actions .btn { padding: 0 12px; }
+/* Test play のミス・クリアは、ボタンなしで少しだけ出して編集画面へ戻る */
+.overlay[data-flash] .dialog { height: 200px; }
+.overlay[data-flash] .dialog-text { top: 50%; }
+.overlay[data-flash] .dialog-actions { display: none; }
 
 @media (max-width: 400px) {
   .dialog { height: 252px; }
