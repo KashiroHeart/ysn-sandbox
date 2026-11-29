@@ -26,6 +26,11 @@
         <div class="title-emblem" aria-hidden="true"><i></i><span>✦</span><i></i></div>
         <h1 aria-label="Randactions"><canvas id="wordmark" width="860" height="120" aria-hidden="true"></canvas></h1>
         <p>A randomized platformer.</p>
+        <fieldset class="difficulty">
+          <legend>Difficulty</legend>
+          <label><input type="radio" name="difficulty" value="Easy" checked> Easy</label>
+          <label><input type="radio" name="difficulty" value="Hard"> Hard</label>
+        </fieldset>
         <button type="button" class="primary" id="start"><i class="play-icon"></i>Start game</button>
       </div>
       <dialog id="result" aria-labelledby="result-title"><div class="result-inner">
@@ -41,6 +46,7 @@
     </section>
     <section><h2><span class="section-mark"></span>Stage key</h2>
       <div class="legend"><span><i class="sample player"></i>Player</span><span><i class="sample block"></i>Block</span><span><i class="sample hazard"></i>Hazard</span><span><i class="sample goal"></i>Goal</span></div>
+      <p class="score-key">A higher difficulty score means fewer safe inputs on the most forgiving route.</p>
     </section>
   </div>
 </main>

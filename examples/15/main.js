@@ -1,4 +1,5 @@
-import {generateStage,newPlayer,step,CELL,COLS,ROWS} from './game.js';
+import {newPlayer,step,CELL,COLS,ROWS} from './game.js';
+import {reserveStage} from './stage.js';
 import {icons,wordmark,grid,titleScene,tile,diamond,triangle,goal} from './art.js';
 
 const $=id=>document.getElementById(id);
@@ -72,20 +73,50 @@ function loop(now) {
   draw();
   if(mode==='play') frame=requestAnimationFrame(loop);
 }
-function start(fresh) {
-  if(fresh) stage=generateStage();
+let generator, prepared;
+const selectedMode=()=>document.querySelector('input[name=difficulty]:checked').value;
+
+function prepare() {
+  generator?.terminate();
+  const difficulty=selectedMode();
+  try {
+    generator=new Worker(new URL('./generator-worker.js',import.meta.url),{type:'module'});
+    const worker=generator;
+    prepared=new Promise(resolve=>{
+      worker.onmessage=e=>{worker.terminate();resolve(e.data)};
+      worker.onerror=event=>{event.preventDefault();worker.terminate();resolve(reserveStage(difficulty))};
+    });
+    worker.postMessage(difficulty);
+  } catch {
+    generator?.terminate();
+    prepared=Promise.resolve(reserveStage(difficulty));
+  }
+}
+
+async function start(fresh) {
+  if(fresh) {
+    unlockAudio();
+    $('start').disabled=true;
+    document.querySelector('.difficulty').disabled=true;
+    $('status').textContent='Generating stage…';
+    stage=await prepared;
+    $('start').disabled=false;
+    document.querySelector('.difficulty').disabled=false;
+  }
   player=newPlayer(stage);
   mode='play';resetInput();unlockAudio();tone(330,494,.12);
   if($('result').open) $('result').close();
-  $('intro').hidden=true;$('touch').hidden=false;$('status').textContent='In play';
+  $('intro').hidden=true;$('touch').hidden=false;$('status').textContent=stage.mode+' · '+stage.score+'/100';
   field.focus({preventScroll:true});draw();
   cancelAnimationFrame(frame);frame=requestAnimationFrame(loop);
 }
+document.querySelector('.difficulty').onchange=prepare;
+prepare();
 $('start').onclick=()=>start(true);
 $('replay').onclick=()=>start(false);
 $('back').onclick=()=>{
   $('result').close();mode='title';$('status').textContent='Title screen';
-  $('intro').hidden=false;$('touch').hidden=true;draw();$('start').focus();
+  $('intro').hidden=false;$('touch').hidden=true;prepare();draw();$('start').focus();
 };
 $('result').addEventListener('cancel',e=>e.preventDefault());
 window.addEventListener('keydown',e=>{
