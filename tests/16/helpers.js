@@ -1,10 +1,12 @@
-// #16 Randactions のテストの共通道具。core.js をブラウザと同じ形（self.Randactions）で読み込む。
+// #16 Randactions のテストの共通道具。core.js・custom.js をブラウザと同じ形（self.Randactions・self.RandactionsCustom）で読み込む。
 'use strict';
 
 globalThis.self = globalThis;
 require('../../examples/16/core.js');
+require('../../examples/16/custom.js');
 
 const R = self.Randactions;
+const C = self.RandactionsCustom;
 
 // 盤面のハッシュ（FNV-1a 32bit、16 進 8 桁）
 function hashGrid(grid) {
@@ -122,4 +124,4 @@ function checkComposition(list) {
   return [...bad];
 }
 
-module.exports = { R, hashGrid, snapshot, stageFromRows, mirrorRows, runPlan, hypercubeFails, checkComposition };
+module.exports = { R, C, hashGrid, snapshot, stageFromRows, mirrorRows, runPlan, hypercubeFails, checkComposition };
