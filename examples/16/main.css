@@ -13,6 +13,9 @@
   --dialog-ink: #e6ecff;
   --miss: #6aa6ff;         /* 「Miss!」は青文字 */
   --clear: #ffd23f;        /* 「Stage Clear!」は黄文字 */
+  --panel: rgba(247, 249, 252, .86); /* 編集画面に浮かせるバー */
+  --panel-line: rgba(37, 89, 214, .2);
+  --error: #c2334d;
 
   /* ステージ（main.js が canvas の描画に使う） */
   --field: #f7f9fc;
@@ -87,6 +90,16 @@ body {
   color: var(--dialog-ink);
 }
 .btn-ghost:hover { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .4); }
+/* 枠線だけの控えめなボタン（明るい背景の上で使う） */
+.btn-outline {
+  background: rgba(255, 255, 255, .6); /* 背景に流れるステージの上でも文字が読めるように */
+  border-color: var(--key-line);
+  color: var(--blue);
+}
+.btn-outline:hover { background: #eef2fb; border-color: rgba(37, 89, 214, .5); }
+.btn-outline:disabled { opacity: .5; cursor: default; }
+.btn-outline:disabled:hover { background: rgba(255, 255, 255, .6); border-color: var(--key-line); }
+.btn-small { height: 40px; padding: 0 16px; border-radius: 10px; font-size: 15px; }
 
 .key {
   display: inline-grid;
@@ -104,7 +117,8 @@ body {
 .key-wide { min-width: 64px; }
 
 /* ---------- タイトル ---------- */
-.title-screen {
+.title-screen,
+.menu-screen {
   position: absolute;
   inset: 0;
   display: flex;
@@ -153,6 +167,7 @@ body {
 .btn-primary:disabled { cursor: default; }
 .btn-primary:disabled:not([aria-busy="true"]) { opacity: .5; }
 .btn-primary:disabled:hover { background: var(--blue); }
+.btn-custom { min-width: 184px; height: 48px; margin-top: 14px; }
 
 .legend {
   display: flex;
@@ -183,6 +198,131 @@ body {
 .touch-note { display: none; margin: 16px 0 0; color: var(--muted); font-size: 13px; }
 @media (hover: none) and (pointer: coarse) {
   .touch-note { display: block; }
+}
+
+/* ---------- Custom Mode のメニュー・コード ---------- */
+.screen-title {
+  margin: 0;
+  color: var(--blue);
+  font-size: clamp(34px, 8vw, 52px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -.01em;
+}
+.menu-status {
+  min-height: 1.5em;
+  margin: 12px 0 22px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.menu-buttons {
+  display: grid;
+  gap: 12px;
+  width: min(260px, 100%);
+}
+.code-box {
+  display: block;
+  width: min(560px, 100%);
+  margin: 18px 0 0;
+  padding: 12px 14px;
+  border: 1.5px solid var(--key-line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  word-break: break-all;
+  resize: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.code-box:focus { outline: none; border-color: var(--blue); }
+.code-note,
+.code-error {
+  min-height: 1.5em;
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.code-error { color: var(--error); }
+.code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+/* ---------- 編集画面 ---------- */
+/* 上に道具の一覧、下にボタンのバーを浮かせる。間はキャンバスがそのまま受ける */
+.app[data-screen="edit"] .field { cursor: crosshair; }
+.edit-ui {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.edit-tools,
+.edit-bar {
+  position: absolute;
+  left: 50%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 8px;
+  border: 1px solid var(--panel-line);
+  border-radius: 14px;
+  background: var(--panel);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(19, 34, 79, .12);
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+.edit-tools { top: 16px; }   /* 上端から 8px 以内は共通ヘッダーが出るので離す */
+.edit-bar { bottom: 16px; gap: 8px; }
+.tool {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+}
+.tool:hover { background: rgba(37, 89, 214, .06); }
+.tool[aria-pressed="true"] { background: var(--block-fill); border-color: var(--blue); }
+.tool:focus-visible { outline: 3px solid var(--miss); outline-offset: 2px; }
+.tool svg { width: 22px; height: 22px; }
+.tool-key {
+  position: absolute;
+  right: 3px;
+  bottom: 1px;
+  color: var(--muted);
+  font: 600 11px/1 var(--font);
+}
+.g-test { fill: none; stroke: var(--player); stroke-width: 2.5; stroke-linejoin: round; }
+.g-erase { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.edit-hint {
+  margin-left: 6px;
+  padding: 0 8px 0 14px;
+  border-left: 1px solid var(--panel-line);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 28px;
+  white-space: nowrap;
+}
+.check-result {
+  min-width: 13em;
+  padding: 0 6px;
+  color: var(--ink);
+  font-size: 14px;
+  text-align: left;
 }
 
 /* ---------- プレイ中 ---------- */
@@ -271,6 +411,6 @@ body {
 @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.96); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .title-screen, .overlay, .dialog { animation: none; }
+  .title-screen, .menu-screen, .overlay, .dialog { animation: none; }
   .btn { transition: none; }
 }
