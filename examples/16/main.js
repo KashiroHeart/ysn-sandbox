@@ -2,13 +2,18 @@
 // 自機（▲）を動かしてゴール（●）を目指すアクションゲーム。ステージは開始のたびにランダムで作る。
 // 物理・ステージ生成・到達判定は core.js、難易度つきの生成は worker.js（別スレッド）にある。ここは画面と入力。
 // 難易度は Easy / Hard / Extreme。Extreme は生成に時間がかかるので、Easy / Hard とは別の Worker で作る。
+// Custom Mode は自分で作ったステージを遊ぶ。データ・編集の規則・コードは custom.js にある。
+// 編集画面の Test play はテスト開始位置（無ければスタート）から始め、ミス・クリアで FLASH_MS 後に編集画面へ自動で戻る。
+// カスタムステージのプレイ中は、左下のボタンか Esc で編集画面（Test play）・メニュー（メニューの Play）へ戻れる
+// （クリアもミスもできないステージを作れるので、抜け道を必ず用意する）。
 //
-// 画面は .app[data-screen] = title | play | miss | clear で切り替える。
+// 画面は .app[data-screen] = title | play | miss | clear | menu | show-code | load-code | edit で切り替える。
 // ゲームは 60 tick/秒の固定ステップで進め、描画は requestAnimationFrame で tick の間を補間する。
 (() => {
   'use strict';
 
   const R = self.Randactions;
+  const Custom = self.RandactionsCustom; // C は描画の色に使っているので別の名前にする
   const { TILE, COLS, ROWS, STAGE_W, STAGE_H, BLOCK, DIAMOND, TICK_MS, JUMP_BUFFER, HIT_BOTTOM } = R;
 
   // ---------- 進行 ----------
@@ -40,33 +45,68 @@
   const overlay = document.getElementById('result');
   const dialog = document.getElementById('result-dialog');
   const resultText = document.getElementById('result-text');
+  const backButton = overlay.querySelector('.btn-ghost'); // 結果ダイアログの Back to title / Back to menu
+  const customButton = document.getElementById('custom-mode');
+  const menuScreen = document.getElementById('menu');
+  const menuStatus = document.getElementById('menu-status');
+  const menuButtons = Object.fromEntries([...menuScreen.querySelectorAll('button[data-menu]')].map((b) => [b.dataset.menu, b]));
+  const showScreen = document.getElementById('show-code');
+  const codeOut = document.getElementById('code-out');
+  const copyNote = document.getElementById('copy-note');
+  const copyButton = showScreen.querySelector('[data-code="copy"]');
+  const loadScreen = document.getElementById('load-code');
+  const codeIn = document.getElementById('code-in');
+  const loadError = document.getElementById('load-error');
+  const editUi = document.getElementById('editor');
+  const playBackButton = document.getElementById('play-back'); // プレイ中の左下。Test play は Back to editor、メニューの Play は Back to menu
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   let screen = 'title';
   let demo = R.demoStage(R.newSeed()); // タイトルの背景に流すステージ
+  let playFrom = 'mode'; // 今のプレイをどこから始めたか: mode = 難易度、custom = メニューの Play、test = 編集画面の Test play
+  const BACKDROP = ['menu', 'show-code', 'load-code']; // ロード中のステージ（無ければデモ）を背景に流す画面
 
   function show(next) {
     screen = next;
     app.dataset.screen = next;
+    app.dataset.from = playFrom;
     titleScreen.hidden = next !== 'title';
+    menuScreen.hidden = next !== 'menu';
+    showScreen.hidden = next !== 'show-code';
+    loadScreen.hidden = next !== 'load-code';
+    editUi.hidden = next !== 'edit';
     hud.hidden = next !== 'play';
+    playBackButton.hidden = !(next === 'play' && (playFrom === 'test' || playFrom === 'custom'));
+    playBackButton.textContent = playFrom === 'test' ? 'Back to editor' : 'Back to menu';
     const result = next === 'miss' || next === 'clear';
     overlay.hidden = !result;
+    overlay.toggleAttribute('data-flash', result && playFrom === 'test'); // Test play はボタンなしで出してすぐ戻る
     if (result) {
       overlay.dataset.result = next;
       resultText.textContent = next === 'miss' ? 'Miss!' : 'Stage Clear!';
+      // カスタムステージのプレイからはメニューへ戻る
+      const toMenu = playFrom === 'custom';
+      backButton.dataset.action = toMenu ? 'menu' : 'title';
+      backButton.textContent = toMenu ? 'Back to menu' : 'Back to title';
       // ボタンではなくダイアログ自体にフォーカスする（押しっぱなしのスペースでボタンが押されないように）
       dialog.focus({ preventScroll: true });
-    } else if (next === 'play') {
+    } else if (next === 'play' || next === 'edit') {
       canvas.focus({ preventScroll: true });
     }
   }
 
-  function play(s) {
+  function play(s, from = 'mode') {
+    playFrom = from;
     stage = s;
     resetPlayer();
     acc = 0;
     show('play');
+  }
+
+  function backToTitle(focusTo) {
+    demo = R.demoStage(R.newSeed());
+    show('title');
+    focusTo.focus({ preventScroll: true });
   }
 
   // ---------- ステージの用意 ----------
@@ -130,6 +170,7 @@
   }
 
   function updateButtons() {
+    customButton.disabled = !!waitingFor; // 待っている間に Custom Mode へ行くと、届いたステージで勝手に始まってしまう
     startButtons.forEach((b) => {
       const busy = waitingFor === b.dataset.mode;
       b.disabled = !!waitingFor;
@@ -159,19 +200,341 @@
   overlay.addEventListener('click', (e) => {
     const button = e.target.closest('button[data-action]');
     if (!button) return;
-    if (button.dataset.action === 'replay') {
-      play(stage); // 同じステージを初期状態から
-    } else {
-      demo = R.demoStage(R.newSeed());
-      show('title');
-      const again = startButtons.find((b) => b.dataset.mode === stage.mode) || startButtons[0];
-      again.focus({ preventScroll: true });
+    const action = button.dataset.action;
+    if (action === 'replay') play(stage, playFrom); // 同じステージを初期状態から
+    else if (action === 'menu') openMenu();
+    else backToTitle(startButtons.find((b) => b.dataset.mode === stage.mode) || startButtons[0]);
+  });
+
+  // ---------- Custom Mode ----------
+  // ロード中のステージは custom（custom.js の Editor。無ければ null）が持つ。変わるたびにコードにして localStorage に保存する
+  const STORE_KEY = 'randactions-custom';
+  let custom = null;
+  try {
+    const d = Custom.decode(localStorage.getItem(STORE_KEY));
+    if (d) custom = Custom.createEditor(d);
+  } catch { /* localStorage が使えなければ、ページを閉じると消える */ }
+
+  function save() {
+    if (!custom) return;
+    try { localStorage.setItem(STORE_KEY, Custom.encode(custom.data)); } catch { /* 同上 */ }
+  }
+
+  function openMenu() {
+    const playable = !!custom && Custom.canPlay(custom.data);
+    menuButtons.edit.textContent = custom ? 'Edit' : 'Create new';
+    menuButtons.play.disabled = !playable;
+    menuButtons.show.disabled = !custom;
+    menuStatus.textContent = !custom ? 'No stage loaded.' : playable ? '' : 'Place a start and a goal to play.';
+    show('menu');
+    Object.values(menuButtons).find((b) => !b.disabled).focus({ preventScroll: true });
+  }
+
+  function openEditor() {
+    if (!custom) {
+      custom = Custom.createEditor();
+      save();
     }
+    cam.x = STAGE_W / 2; // メニューから入ったときはステージの中央を映す
+    cam.y = STAGE_H / 2;
+    testButton.disabled = !Custom.canTest(custom.data);
+    show('edit');
+  }
+
+  function openShowCode() {
+    codeOut.value = Custom.encode(custom.data);
+    copyNote.textContent = '';
+    copyButton.textContent = 'Copy';
+    show('show-code');
+    copyButton.focus({ preventScroll: true });
+  }
+
+  let copyTimer = 0;
+  function copyFailed() {
+    codeOut.focus({ preventScroll: true });
+    codeOut.select();
+    copyNote.textContent = 'Press Ctrl+C to copy.';
+  }
+  function copyCode() {
+    if (!navigator.clipboard) {
+      copyFailed();
+      return;
+    }
+    navigator.clipboard.writeText(codeOut.value).then(() => {
+      copyButton.textContent = 'Copied';
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => { copyButton.textContent = 'Copy'; }, 1500);
+    }, copyFailed);
+  }
+
+  function openLoadCode() {
+    codeIn.value = '';
+    loadError.textContent = '';
+    show('load-code');
+    codeIn.focus({ preventScroll: true });
+  }
+
+  // 読めたらロード中のステージを置き換え（Undo の履歴も消える）、メニューへ戻る。確認は出さない
+  function loadCode() {
+    const d = Custom.decode(codeIn.value);
+    if (!d) {
+      loadError.textContent = "This code can't be read.";
+      return;
+    }
+    if (custom) custom.replace(d); else custom = Custom.createEditor(d);
+    edited(); // 前のステージの Check の結果を消す
+    save();
+    openMenu();
+  }
+
+  customButton.addEventListener('click', openMenu);
+  menuScreen.addEventListener('click', (e) => {
+    const button = e.target.closest('button[data-menu]');
+    if (!button) return;
+    const action = button.dataset.menu;
+    if (action === 'play') play(Custom.toStage(custom.data), 'custom');
+    else if (action === 'edit') openEditor();
+    else if (action === 'show') openShowCode();
+    else if (action === 'load') openLoadCode();
+    else backToTitle(customButton);
+  });
+  [showScreen, loadScreen].forEach((el) => el.addEventListener('click', (e) => {
+    const button = e.target.closest('button[data-code]');
+    if (!button) return;
+    const action = button.dataset.code;
+    if (action === 'copy') copyCode();
+    else if (action === 'load') loadCode();
+    else openMenu();
+  }));
+
+  // ---------- 編集画面 ----------
+  // 倍率はプレイ中と同じ。視点 cam（画面の中央に映すステージ上の点、px）を WASD で 1 マスずつ動かす。
+  // 左ボタンは選んでいる道具、右ボタンは消しゴム。押してから離すまでを Undo の 1 手にする（custom.begin〜end）
+  const cam = { x: STAGE_W / 2, y: STAGE_H / 2 };
+  const toolButtons = [...editUi.querySelectorAll('button[data-tool]')];
+  const checkButton = editUi.querySelector('[data-edit="check"]');
+  const testButton = editUi.querySelector('[data-edit="test"]');
+  const checkResult = document.getElementById('check-result');
+  const MARK_TOOLS = ['start', 'goal', 'test']; // 押したマスに置くだけ（ドラッグで動かすと、通ったマスを消してしまう）
+  let tool = 'block';
+  let stroke = null;  // ドラッグ中: { id（pointerId）, tool, c, r（最後に塗ったマス） }
+  let pointer = null; // キャンバスの上のカーソルの位置 { x, y }（枠を描くマスを求める）
+
+  function moveView(dc, dr) {
+    cam.x = Math.min(STAGE_W, Math.max(0, cam.x + dc * TILE));
+    cam.y = Math.min(STAGE_H, Math.max(0, cam.y + dr * TILE));
+  }
+
+  function selectTool(t) {
+    tool = t;
+    toolButtons.forEach((b) => b.setAttribute('aria-pressed', b.dataset.tool === t ? 'true' : 'false'));
+  }
+
+  // 画面上の点にあるマス（ステージの外のこともある）
+  function cellAt(x, y) {
+    const [ox, oy] = viewOffset(cam.x, cam.y);
+    return { c: Math.floor((x - ox) / TILE), r: Math.floor((y - oy) / TILE) };
+  }
+
+  // 盤面が変わったとき。Check の結果は古くなるので消し、Test play を押せるかを更新する
+  function edited() {
+    checkResult.textContent = '';
+    testButton.disabled = !Custom.canTest(custom.data);
+  }
+
+  function paintAt(t, c, r) {
+    if (custom.paint(t, c, r)) edited();
+  }
+
+  function finishStroke() {
+    if (!stroke) return;
+    stroke = null;
+    if (custom.end()) save();
+  }
+
+  function undo() {
+    finishStroke();
+    if (custom.undo()) {
+      edited();
+      save();
+    }
+  }
+
+  function clearStage() {
+    finishStroke();
+    if (custom.clear()) {
+      edited();
+      save();
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (screen !== 'edit' || stroke) return;
+    const t = e.button === 0 ? tool : e.button === 2 ? 'erase' : null;
+    if (!t) return;
+    canvas.focus({ preventScroll: true });
+    const { c, r } = cellAt(e.clientX, e.clientY);
+    custom.begin();
+    paintAt(t, c, r);
+    if (MARK_TOOLS.includes(t)) {
+      if (custom.end()) save();
+      return;
+    }
+    // キャンバスの外へ出ても続けて受け、外で離したらそこで終える
+    canvas.setPointerCapture(e.pointerId);
+    stroke = { id: e.pointerId, tool: t, c, r };
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (screen !== 'edit') return;
+    pointer = { x: e.clientX, y: e.clientY };
+    if (!stroke || e.pointerId !== stroke.id) return;
+    const { c, r } = cellAt(e.clientX, e.clientY);
+    if (c === stroke.c && r === stroke.r) return;
+    // 速く動かしても途中のマスを飛ばさない
+    Custom.cellsBetween(stroke.c, stroke.r, c, r).forEach(([cc, rr]) => paintAt(stroke.tool, cc, rr));
+    stroke.c = c;
+    stroke.r = r;
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((type) => {
+    canvas.addEventListener(type, (e) => { if (stroke && e.pointerId === stroke.id) finishStroke(); });
+  });
+  canvas.addEventListener('pointerleave', () => { pointer = null; });
+  canvas.addEventListener('contextmenu', (e) => { if (screen === 'edit') e.preventDefault(); });
+
+  // --- Check（到達判定） ---
+  // 専用の Worker で solve する（Easy / Hard / Extreme の用意を待たせない）。使えなければこのスレッドで（その間は画面が止まる）。
+  // 判定中に盤面が変わったら、届いた結果は捨てる
+  let checker = null;
+  let checkerFailed = false;
+  let checkId = 0;
+  let checking = null; // 判定中: { id, version（判定を始めたときの custom.version） }
+
+  function checked(id, presses) {
+    if (!checking || checking.id !== id) return;
+    const fresh = !!custom && custom.version === checking.version;
+    checking = null;
+    checkButton.disabled = false;
+    checkButton.removeAttribute('aria-busy');
+    checkButton.textContent = 'Check';
+    if (fresh) checkResult.textContent = Custom.checkLabel(presses);
+  }
+
+  function checkHere(id, s) {
+    // ボタンの表示を先に描かせてから判定する
+    requestAnimationFrame(() => setTimeout(() => checked(id, R.solve(s)), 0));
+  }
+
+  function startChecker() {
+    if (checker || checkerFailed) return;
+    try {
+      checker = new Worker('/examples/16/worker.js');
+    } catch {
+      checkerFailed = true;
+      return;
+    }
+    checker.addEventListener('message', (e) => checked(e.data.check, e.data.presses));
+    checker.addEventListener('error', () => {
+      checker.terminate();
+      checker = null;
+      checkerFailed = true;
+      if (checking && custom) checkHere(checking.id, Custom.toStage(custom.data)); // 盤面が変わっていれば checked が捨てる
+    });
+  }
+
+  function runCheck() {
+    if (checking) return;
+    if (!Custom.canPlay(custom.data)) {
+      checkResult.textContent = 'Place a start and a goal.';
+      return;
+    }
+    checking = { id: ++checkId, version: custom.version };
+    checkButton.disabled = true;
+    checkButton.setAttribute('aria-busy', 'true');
+    checkButton.textContent = 'Checking…';
+    checkResult.textContent = '';
+    const s = Custom.toStage(custom.data);
+    startChecker();
+    if (checker) checker.postMessage({ check: checking.id, stage: s }, [s.grid.buffer]);
+    else checkHere(checking.id, s);
+  }
+
+  // --- Test play ---
+  // 編集画面から直接遊ぶ。ミス・クリアは FLASH_MS だけ出して編集画面へ戻る。プレイ中は Back to editor か Esc でいつでも戻れる
+  const FLASH_MS = 1000;
+  let flashTimer = 0;
+
+  function testPlay() {
+    if (!custom || !Custom.canTest(custom.data)) return;
+    finishStroke();
+    play(Custom.toStage(custom.data, true), 'test');
+  }
+
+  // 視点（cam）は Test play の前のまま。押しっぱなしで戻ってきたキーは、離すまで編集画面では無視する
+  function backToEditor() {
+    clearTimeout(flashTimer);
+    flashTimer = 0;
+    stale = new Set(down);
+    show('edit');
+  }
+
+  playBackButton.addEventListener('click', () => {
+    if (playFrom === 'test') backToEditor(); else openMenu();
+  });
+
+  editUi.addEventListener('click', (e) => {
+    const toolButton = e.target.closest('button[data-tool]');
+    const button = e.target.closest('button[data-edit]');
+    if (toolButton) selectTool(toolButton.dataset.tool);
+    const action = button && button.dataset.edit;
+    if (action === 'menu') {
+      finishStroke();
+      openMenu();
+      return;
+    }
+    if (action === 'undo') undo();
+    else if (action === 'clear') clearStage();
+    else if (action === 'check') runCheck();
+    else if (action === 'test') {
+      testPlay();
+      return;
+    }
+    // スペースや Enter でボタンが押し直されないよう、フォーカスをキャンバスに戻す
+    if (toolButton || button) canvas.focus({ preventScroll: true });
   });
 
   // ---------- 入力 ----------
+  const down = new Set(); // 押されているキー（e.code）
+  let stale = new Set();  // 編集画面で、一度離すまで無視するキー（Test play から押しっぱなしで戻ってきたもの）
+  const MOVE_KEYS = { KeyW: [0, -1], KeyA: [-1, 0], KeyS: [0, 1], KeyD: [1, 0] };
+
   window.addEventListener('keydown', (e) => {
+    down.add(e.code);
+    if (screen === 'edit' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyZ') {
+      e.preventDefault();
+      undo();
+      return;
+    }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'Escape' && playFrom === 'test' && ['play', 'miss', 'clear'].includes(screen)) {
+      backToEditor();
+      return;
+    }
+    if (e.code === 'Escape' && playFrom === 'custom' && screen === 'play') {
+      openMenu();
+      return;
+    }
+    if (screen === 'edit') {
+      if (stale.has(e.code)) return;
+      if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) {
+        e.preventDefault(); // フォーカスのあるボタンが押されないように
+        testPlay();
+        return;
+      }
+      const move = MOVE_KEYS[e.code];
+      if (move) moveView(move[0], move[1]);
+      const digit = /^(?:Digit|Numpad)([1-6])$/.exec(e.code);
+      if (digit) selectTool(Custom.TOOLS[digit[1] - 1]);
+    }
     if (e.code === 'KeyA') input.left = true;
     else if (e.code === 'KeyD') input.right = true;
     else if (e.code === 'Space' && screen === 'play') {
@@ -181,6 +544,8 @@
     }
   });
   window.addEventListener('keyup', (e) => {
+    down.delete(e.code);
+    stale.delete(e.code);
     if (e.code === 'KeyA') input.left = false;
     else if (e.code === 'KeyD') input.right = false;
     else if (e.code === 'Space') {
@@ -191,6 +556,8 @@
   const releaseAll = () => {
     input.left = input.right = input.jump = false;
     input.queue = 0;
+    down.clear();
+    stale.clear();
   };
   window.addEventListener('blur', releaseAll);
   document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
@@ -312,7 +679,54 @@
         else if (v === DIAMOND) drawDiamond(c * TILE, r * TILE);
       }
     }
-    drawGoal(s.goal.c * TILE, s.goal.r * TILE, now);
+    if (s.goal) drawGoal(s.goal.c * TILE, s.goal.r * TILE, now);
+  }
+
+  // テスト開始位置（△）。自機と同じ形を輪郭だけで描く
+  function drawTestStart(x, y) {
+    ctx.beginPath();
+    ctx.moveTo(x + 16, y + 3.5);
+    ctx.lineTo(x + 29.5, y + 30);
+    ctx.lineTo(x + 2.5, y + 30);
+    ctx.closePath();
+    ctx.strokeStyle = C.player;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  }
+
+  // カスタムステージの印。スタートは自機と同じ ▲ をマスの底にのせる。ゴールは drawStage が描く
+  function drawMarks(d) {
+    const top = (m) => (m.r + 1) * TILE - HIT_BOTTOM;
+    if (d.test) drawTestStart(d.test.c * TILE, top(d.test));
+    if (d.start) drawPlayer(d.start.c * TILE, top(d.start));
+  }
+
+  // 視点の中心 (cx, cy) を画面の中央に映すときの、ステージの左上の画面上の位置。端数は dpr に合わせて丸める
+  function viewOffset(cx, cy) {
+    const { w, h, dpr } = view;
+    return [Math.round((w / 2 - cx) * dpr) / dpr, Math.round((h / 2 - cy) * dpr) / dpr];
+  }
+
+  // 編集画面で、カーソルの下のマスを枠で示す
+  function drawHover() {
+    if (!pointer) return;
+    const { c, r } = cellAt(pointer.x, pointer.y);
+    if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return;
+    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = C.player;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(c * TILE + 1, r * TILE + 1, TILE - 2, TILE - 2);
+    ctx.globalAlpha = 1;
+  }
+
+  // タイトルなどの背景の視点。ステージの上をゆっくり動く
+  function driftView(now) {
+    const t = reduceMotion.matches ? 0 : now;
+    return [
+      STAGE_W / 2 + Math.sin(t * 0.00009) * STAGE_W * 0.3,
+      STAGE_H / 2 + Math.sin(t * 0.00013 + 1) * STAGE_H * 0.25,
+    ];
   }
 
   function render(now, alpha) {
@@ -321,28 +735,32 @@
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, w, h);
 
-    const s = screen === 'title' ? demo : stage;
-    let px;
-    let py;
+    let s = stage;
+    let marks = null; // カスタムステージを描くときは、自機の代わりに印を描く
+    let px = 0;
+    let py = 0;
     let cx;
     let cy;
-    if (screen === 'title') {
+    if (screen === 'edit' || (custom && BACKDROP.includes(screen))) {
+      marks = custom.data;
+      s = { grid: marks.grid, goal: marks.goal };
+      [cx, cy] = screen === 'edit' ? [cam.x, cam.y] : driftView(now);
+    } else if (screen === 'title' || BACKDROP.includes(screen)) {
+      s = demo;
       px = s.start.c * TILE;
       py = (s.start.r + 1) * TILE - HIT_BOTTOM;
-      const t = reduceMotion.matches ? 0 : now;
-      cx = STAGE_W / 2 + Math.sin(t * 0.00009) * STAGE_W * 0.3;
-      cy = STAGE_H / 2 + Math.sin(t * 0.00013 + 1) * STAGE_H * 0.25;
+      [cx, cy] = driftView(now);
     } else { // 自機が画面の中央に来るように
       px = Math.round((player.prevX + (player.x - player.prevX) * alpha) * dpr) / dpr;
       py = Math.round((player.prevY + (player.y - player.prevY) * alpha) * dpr) / dpr;
       cx = px + TILE / 2;
       cy = py + TILE / 2;
     }
-    const ox = Math.round((w / 2 - cx) * dpr) / dpr;
-    const oy = Math.round((h / 2 - cy) * dpr) / dpr;
+    const [ox, oy] = viewOffset(cx, cy);
     ctx.setTransform(dpr, 0, 0, dpr, ox * dpr, oy * dpr);
     drawStage(s, ox, oy, now);
-    drawPlayer(px, py);
+    if (marks) drawMarks(marks); else drawPlayer(px, py);
+    if (screen === 'edit') drawHover();
   }
 
   let last = 0;
@@ -359,6 +777,7 @@
         if (result) {
           acc = 0;
           show(result);
+          if (playFrom === 'test') flashTimer = setTimeout(backToEditor, FLASH_MS);
           break;
         }
       }

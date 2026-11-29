@@ -14,8 +14,12 @@
 <body>
 <!--
   画面は .app[data-screen] で切り替える（main.js）。
-    title = タイトル（背景でランダムなステージを流す）、play = プレイ中、miss / clear = 結果ダイアログ
+    title = タイトル（背景でランダムなステージを流す）、play = プレイ中、miss / clear = 結果ダイアログ、
+    menu = Custom Mode のメニュー、show-code / load-code = コードの表示・読み込み、edit = 編集画面
   タイトルの Easy / Hard / Extreme（data-mode）で難易度を選ぶ。ステージは worker.js が先回りして作る（Extreme は別の Worker）。
+  Custom Mode はロード中のステージを custom.js の形で持ち、localStorage に保存する。
+  編集画面の Test play はテスト開始位置（無ければスタート）から始まり、ミス・クリアで 1 秒後に編集画面へ戻る。
+  カスタムステージのプレイ中は、左下のボタン（#play-back）か Esc で編集画面（Test play）・メニュー（メニューの Play）へ戻れる。
   ステージは canvas に描く。画面内の文言はすべて英語にする。
 -->
 <div class="app" data-screen="title">
@@ -35,6 +39,7 @@
       <button type="button" class="btn btn-primary btn-start" data-mode="hard">Hard</button>
       <button type="button" class="btn btn-primary btn-start" data-mode="extreme">Extreme</button>
     </div>
+    <button type="button" class="btn btn-outline btn-custom" id="custom-mode">Custom Mode</button>
     <ul class="legend">
       <li><span class="key">A</span><span class="key">D</span><span>Move</span></li>
       <li><span class="key key-wide">Space</span><span>Jump</span></li>
@@ -45,7 +50,61 @@
     <p class="touch-note">A keyboard is required to play.</p>
   </section>
 
+  <section class="menu-screen" id="menu" aria-labelledby="menu-title" hidden>
+    <h2 class="screen-title" id="menu-title">Custom Mode</h2>
+    <p class="menu-status" id="menu-status"></p>
+    <div class="menu-buttons">
+      <button type="button" class="btn btn-primary" data-menu="play">Play</button>
+      <button type="button" class="btn btn-primary" data-menu="edit">Create new</button>
+      <button type="button" class="btn btn-outline" data-menu="show">Show code</button>
+      <button type="button" class="btn btn-outline" data-menu="load">Load code</button>
+      <button type="button" class="btn btn-outline" data-menu="title">Back to title</button>
+    </div>
+  </section>
+
+  <section class="menu-screen" id="show-code" aria-labelledby="show-title" hidden>
+    <h2 class="screen-title" id="show-title">Stage code</h2>
+    <textarea class="code-box" id="code-out" rows="4" readonly spellcheck="false" aria-labelledby="show-title"></textarea>
+    <p class="code-note" id="copy-note" aria-live="polite"></p>
+    <div class="code-actions">
+      <button type="button" class="btn btn-primary" data-code="copy">Copy</button>
+      <button type="button" class="btn btn-outline" data-code="back">Back to menu</button>
+    </div>
+  </section>
+
+  <section class="menu-screen" id="load-code" aria-labelledby="load-title" hidden>
+    <h2 class="screen-title" id="load-title">Load code</h2>
+    <p class="code-note">Loading replaces the current stage.</p>
+    <textarea class="code-box" id="code-in" rows="4" spellcheck="false" placeholder="Paste a stage code" aria-labelledby="load-title"></textarea>
+    <p class="code-error" id="load-error" role="alert"></p>
+    <div class="code-actions">
+      <button type="button" class="btn btn-primary" data-code="load">Load</button>
+      <button type="button" class="btn btn-outline" data-code="back">Back to menu</button>
+    </div>
+  </section>
+
+  <div class="edit-ui" id="editor" hidden>
+    <div class="edit-tools" role="toolbar" aria-label="Tools">
+      <button type="button" class="tool" data-tool="block" title="Block" aria-label="Block (1)" aria-pressed="true"><svg viewBox="0 0 32 32" aria-hidden="true"><rect class="g-block" x="1" y="1" width="30" height="30"/><rect class="g-block-in" x="10" y="10" width="12" height="12"/></svg><span class="tool-key" aria-hidden="true">1</span></button>
+      <button type="button" class="tool" data-tool="diamond" title="Diamond" aria-label="Diamond (2)" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true"><path class="g-diamond" d="M16 1.5 30.5 16 16 30.5 1.5 16z"/></svg><span class="tool-key" aria-hidden="true">2</span></button>
+      <button type="button" class="tool" data-tool="start" title="Start" aria-label="Start (3)" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true"><path class="g-player" d="M16 1 31 31H1z"/></svg><span class="tool-key" aria-hidden="true">3</span></button>
+      <button type="button" class="tool" data-tool="goal" title="Goal" aria-label="Goal (4)" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true"><circle class="g-goal" cx="16" cy="16" r="16"/></svg><span class="tool-key" aria-hidden="true">4</span></button>
+      <button type="button" class="tool" data-tool="test" title="Test start" aria-label="Test start (5)" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true"><path class="g-test" d="M16 3.5 29.5 30h-27z"/></svg><span class="tool-key" aria-hidden="true">5</span></button>
+      <button type="button" class="tool" data-tool="erase" title="Eraser" aria-label="Eraser (6)" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true"><path class="g-erase" d="M4 21 17 8l9 9-9 9H9z"/><path class="g-erase" d="m10.5 14.5 9 9"/><path class="g-erase" d="M18 26h10"/></svg><span class="tool-key" aria-hidden="true">6</span></button>
+      <span class="edit-hint">WASD Scroll · Right-click Erase</span>
+    </div>
+    <div class="edit-bar">
+      <button type="button" class="btn btn-outline btn-small" data-edit="undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button type="button" class="btn btn-outline btn-small" data-edit="clear">Clear</button>
+      <button type="button" class="btn btn-outline btn-small" data-edit="check">Check</button>
+      <span class="check-result" id="check-result" aria-live="polite"></span>
+      <button type="button" class="btn btn-primary btn-small" data-edit="test" title="Test play (Enter)">Test play</button>
+      <button type="button" class="btn btn-outline btn-small" data-edit="menu">Back to menu</button>
+    </div>
+  </div>
+
   <div class="hud" id="hud" hidden>
+    <button type="button" class="btn btn-outline btn-small btn-back" id="play-back" hidden>Back to editor</button>
     <span><span class="key">A</span><span class="key">D</span>Move</span>
     <span><span class="key key-wide">Space</span>Jump</span>
   </div>
@@ -66,6 +125,7 @@
 </noscript>
 
 <script src="/examples/16/core.js"></script>
+<script src="/examples/16/custom.js"></script>
 <script src="/examples/16/main.js"></script>
 </body>
 </html>
