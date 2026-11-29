@@ -228,6 +228,8 @@
       custom = Custom.createEditor();
       save();
     }
+    cam.x = STAGE_W / 2; // メニューから入ったときはステージの中央を映す
+    cam.y = STAGE_H / 2;
     show('edit');
   }
 
@@ -295,15 +297,193 @@
     else if (action === 'load') loadCode();
     else openMenu();
   }));
+
+  // ---------- 編集画面 ----------
+  // 倍率はプレイ中と同じ。視点 cam（画面の中央に映すステージ上の点、px）を WASD で 1 マスずつ動かす。
+  // 左ボタンは選んでいる道具、右ボタンは消しゴム。押してから離すまでを Undo の 1 手にする（custom.begin〜end）
+  const cam = { x: STAGE_W / 2, y: STAGE_H / 2 };
+  const toolButtons = [...editUi.querySelectorAll('button[data-tool]')];
+  const checkButton = editUi.querySelector('[data-edit="check"]');
+  const checkResult = document.getElementById('check-result');
+  const MARK_TOOLS = ['start', 'goal', 'test']; // 押したマスに置くだけ（ドラッグで動かすと、通ったマスを消してしまう）
+  let tool = 'block';
+  let stroke = null;  // ドラッグ中: { id（pointerId）, tool, c, r（最後に塗ったマス） }
+  let pointer = null; // キャンバスの上のカーソルの位置 { x, y }（枠を描くマスを求める）
+
+  function moveView(dc, dr) {
+    cam.x = Math.min(STAGE_W, Math.max(0, cam.x + dc * TILE));
+    cam.y = Math.min(STAGE_H, Math.max(0, cam.y + dr * TILE));
+  }
+
+  function selectTool(t) {
+    tool = t;
+    toolButtons.forEach((b) => b.setAttribute('aria-pressed', b.dataset.tool === t ? 'true' : 'false'));
+  }
+
+  // 画面上の点にあるマス（ステージの外のこともある）
+  function cellAt(x, y) {
+    const [ox, oy] = viewOffset(cam.x, cam.y);
+    return { c: Math.floor((x - ox) / TILE), r: Math.floor((y - oy) / TILE) };
+  }
+
+  // 盤面が変わったとき。Check の結果は古くなるので消す
+  function edited() {
+    checkResult.textContent = '';
+  }
+
+  function paintAt(t, c, r) {
+    if (custom.paint(t, c, r)) edited();
+  }
+
+  function finishStroke() {
+    if (!stroke) return;
+    stroke = null;
+    if (custom.end()) save();
+  }
+
+  function undo() {
+    finishStroke();
+    if (custom.undo()) {
+      edited();
+      save();
+    }
+  }
+
+  function clearStage() {
+    finishStroke();
+    if (custom.clear()) {
+      edited();
+      save();
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (screen !== 'edit' || stroke) return;
+    const t = e.button === 0 ? tool : e.button === 2 ? 'erase' : null;
+    if (!t) return;
+    canvas.focus({ preventScroll: true });
+    const { c, r } = cellAt(e.clientX, e.clientY);
+    custom.begin();
+    paintAt(t, c, r);
+    if (MARK_TOOLS.includes(t)) {
+      if (custom.end()) save();
+      return;
+    }
+    // キャンバスの外へ出ても続けて受け、外で離したらそこで終える
+    canvas.setPointerCapture(e.pointerId);
+    stroke = { id: e.pointerId, tool: t, c, r };
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (screen !== 'edit') return;
+    pointer = { x: e.clientX, y: e.clientY };
+    if (!stroke || e.pointerId !== stroke.id) return;
+    const { c, r } = cellAt(e.clientX, e.clientY);
+    if (c === stroke.c && r === stroke.r) return;
+    // 速く動かしても途中のマスを飛ばさない
+    Custom.cellsBetween(stroke.c, stroke.r, c, r).forEach(([cc, rr]) => paintAt(stroke.tool, cc, rr));
+    stroke.c = c;
+    stroke.r = r;
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((type) => {
+    canvas.addEventListener(type, (e) => { if (stroke && e.pointerId === stroke.id) finishStroke(); });
+  });
+  canvas.addEventListener('pointerleave', () => { pointer = null; });
+  canvas.addEventListener('contextmenu', (e) => { if (screen === 'edit') e.preventDefault(); });
+
+  // --- Check（到達判定） ---
+  // 専用の Worker で solve する（Easy / Hard / Extreme の用意を待たせない）。使えなければこのスレッドで（その間は画面が止まる）。
+  // 判定中に盤面が変わったら、届いた結果は捨てる
+  let checker = null;
+  let checkerFailed = false;
+  let checkId = 0;
+  let checking = null; // 判定中: { id, version（判定を始めたときの custom.version） }
+
+  function checked(id, presses) {
+    if (!checking || checking.id !== id) return;
+    const fresh = !!custom && custom.version === checking.version;
+    checking = null;
+    checkButton.disabled = false;
+    checkButton.removeAttribute('aria-busy');
+    checkButton.textContent = 'Check';
+    if (fresh) checkResult.textContent = Custom.checkLabel(presses);
+  }
+
+  function checkHere(id, s) {
+    // ボタンの表示を先に描かせてから判定する
+    requestAnimationFrame(() => setTimeout(() => checked(id, R.solve(s)), 0));
+  }
+
+  function startChecker() {
+    if (checker || checkerFailed) return;
+    try {
+      checker = new Worker('/examples/16/worker.js');
+    } catch {
+      checkerFailed = true;
+      return;
+    }
+    checker.addEventListener('message', (e) => checked(e.data.check, e.data.presses));
+    checker.addEventListener('error', () => {
+      checker.terminate();
+      checker = null;
+      checkerFailed = true;
+      if (checking && custom) checkHere(checking.id, Custom.toStage(custom.data)); // 盤面が変わっていれば checked が捨てる
+    });
+  }
+
+  function runCheck() {
+    if (checking) return;
+    if (!Custom.canPlay(custom.data)) {
+      checkResult.textContent = 'Place a start and a goal.';
+      return;
+    }
+    checking = { id: ++checkId, version: custom.version };
+    checkButton.disabled = true;
+    checkButton.setAttribute('aria-busy', 'true');
+    checkButton.textContent = 'Checking…';
+    checkResult.textContent = '';
+    const s = Custom.toStage(custom.data);
+    startChecker();
+    if (checker) checker.postMessage({ check: checking.id, stage: s }, [s.grid.buffer]);
+    else checkHere(checking.id, s);
+  }
+
   editUi.addEventListener('click', (e) => {
+    const toolButton = e.target.closest('button[data-tool]');
     const button = e.target.closest('button[data-edit]');
-    if (!button) return;
-    if (button.dataset.edit === 'menu') openMenu();
+    if (toolButton) selectTool(toolButton.dataset.tool);
+    const action = button && button.dataset.edit;
+    if (action === 'menu') {
+      finishStroke();
+      openMenu();
+      return;
+    }
+    if (action === 'undo') undo();
+    else if (action === 'clear') clearStage();
+    else if (action === 'check') runCheck();
+    // スペースや Enter でボタンが押し直されないよう、フォーカスをキャンバスに戻す
+    if (toolButton || button) canvas.focus({ preventScroll: true });
   });
 
   // ---------- 入力 ----------
+  const down = new Set(); // 押されているキー（e.code）
+  let stale = new Set();  // 編集画面で、一度離すまで無視するキー（Test play から押しっぱなしで戻ってきたもの）
+  const MOVE_KEYS = { KeyW: [0, -1], KeyA: [-1, 0], KeyS: [0, 1], KeyD: [1, 0] };
+
   window.addEventListener('keydown', (e) => {
+    down.add(e.code);
+    if (screen === 'edit' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyZ') {
+      e.preventDefault();
+      undo();
+      return;
+    }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (screen === 'edit') {
+      if (stale.has(e.code)) return;
+      const move = MOVE_KEYS[e.code];
+      if (move) moveView(move[0], move[1]);
+      const digit = /^(?:Digit|Numpad)([1-6])$/.exec(e.code);
+      if (digit) selectTool(Custom.TOOLS[digit[1] - 1]);
+    }
     if (e.code === 'KeyA') input.left = true;
     else if (e.code === 'KeyD') input.right = true;
     else if (e.code === 'Space' && screen === 'play') {
@@ -313,6 +493,8 @@
     }
   });
   window.addEventListener('keyup', (e) => {
+    down.delete(e.code);
+    stale.delete(e.code);
     if (e.code === 'KeyA') input.left = false;
     else if (e.code === 'KeyD') input.right = false;
     else if (e.code === 'Space') {
@@ -323,6 +505,8 @@
   const releaseAll = () => {
     input.left = input.right = input.jump = false;
     input.queue = 0;
+    down.clear();
+    stale.clear();
   };
   window.addEventListener('blur', releaseAll);
   document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
@@ -467,6 +651,24 @@
     if (d.start) drawPlayer(d.start.c * TILE, top(d.start));
   }
 
+  // 視点の中心 (cx, cy) を画面の中央に映すときの、ステージの左上の画面上の位置。端数は dpr に合わせて丸める
+  function viewOffset(cx, cy) {
+    const { w, h, dpr } = view;
+    return [Math.round((w / 2 - cx) * dpr) / dpr, Math.round((h / 2 - cy) * dpr) / dpr];
+  }
+
+  // 編集画面で、カーソルの下のマスを枠で示す
+  function drawHover() {
+    if (!pointer) return;
+    const { c, r } = cellAt(pointer.x, pointer.y);
+    if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return;
+    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = C.player;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(c * TILE + 1, r * TILE + 1, TILE - 2, TILE - 2);
+    ctx.globalAlpha = 1;
+  }
+
   // タイトルなどの背景の視点。ステージの上をゆっくり動く
   function driftView(now) {
     const t = reduceMotion.matches ? 0 : now;
@@ -491,7 +693,7 @@
     if (screen === 'edit' || (custom && BACKDROP.includes(screen))) {
       marks = custom.data;
       s = { grid: marks.grid, goal: marks.goal };
-      [cx, cy] = screen === 'edit' ? [STAGE_W / 2, STAGE_H / 2] : driftView(now);
+      [cx, cy] = screen === 'edit' ? [cam.x, cam.y] : driftView(now);
     } else if (screen === 'title' || BACKDROP.includes(screen)) {
       s = demo;
       px = s.start.c * TILE;
@@ -503,11 +705,11 @@
       cx = px + TILE / 2;
       cy = py + TILE / 2;
     }
-    const ox = Math.round((w / 2 - cx) * dpr) / dpr;
-    const oy = Math.round((h / 2 - cy) * dpr) / dpr;
+    const [ox, oy] = viewOffset(cx, cy);
     ctx.setTransform(dpr, 0, 0, dpr, ox * dpr, oy * dpr);
     drawStage(s, ox, oy, now);
     if (marks) drawMarks(marks); else drawPlayer(px, py);
+    if (screen === 'edit') drawHover();
   }
 
   let last = 0;
