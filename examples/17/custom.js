@@ -151,7 +151,7 @@
     if (!start) return null;
     const grid = Uint8Array.from(d.grid);
     if (d.goal) grid[d.goal.r * COLS + d.goal.c] = GOAL;
-    return { grid, start: copyMark(start), goal: copyMark(d.goal), mode: 'custom' };
+    return { cols: COLS, rows: ROWS, grid, start: copyMark(start), goal: copyMark(d.goal), mode: 'custom' };
   }
 
   const canPlay = (d) => !!(d.start && d.goal);

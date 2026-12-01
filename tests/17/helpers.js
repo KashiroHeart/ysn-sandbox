@@ -63,7 +63,30 @@ function stageFromRows(rows, ox, oy, opt = { cut: false }) {
       grid[i] = R.GOAL;
     }
   }));
-  return { grid, start, goal, body };
+  return { cols: R.COLS, rows: R.ROWS, grid, start, goal, body };
+}
+
+// 記号の行（1 文字 1 マス）から Stage を作る。M は movers の同じ順番の { dir, speed } で動かす
+function parse(lines, movers = []) {
+  const rows = lines.length;
+  const cols = lines[0].length;
+  const grid = new Uint8Array(cols * rows);
+  const cell = { B: R.BLOCK, D: R.DIAMOND, P: 4, W: 6, K: 7, H: 8 };
+  const list = [];
+  let start = null;
+  let goal = null;
+  lines.forEach((line, r) => [...line].forEach((ch, c) => {
+    if (ch in cell) grid[r * cols + c] = cell[ch];
+    else if (ch === 'M') {
+      const m = movers[list.length] || {};
+      list.push({ c, r, dir: m.dir ?? -1, speed: m.speed ?? 1 });
+    } else if (ch === 'S') start = { c, r };
+    else if (ch === 'G') {
+      goal = { c, r };
+      grid[r * cols + c] = R.GOAL;
+    }
+  }));
+  return { cols, rows, grid, start, goal, movers: list };
 }
 
 const mirrorRows = (rows) => rows.map((line) => [...line].reverse().join(''));
@@ -124,4 +147,4 @@ function checkComposition(list) {
   return [...bad];
 }
 
-module.exports = { R, C, hashGrid, snapshot, stageFromRows, mirrorRows, runPlan, hypercubeFails, checkComposition };
+module.exports = { R, C, parse, hashGrid, snapshot, stageFromRows, mirrorRows, runPlan, hypercubeFails, checkComposition };

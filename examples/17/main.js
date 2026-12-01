@@ -14,7 +14,9 @@
 
   const R = self.Randactions;
   const Custom = self.RandactionsCustom; // C は描画の色に使っているので別の名前にする
-  const { TILE, COLS, ROWS, STAGE_W, STAGE_H, BLOCK, DIAMOND, TICK_MS, JUMP_BUFFER, HIT_BOTTOM } = R;
+  const { TILE, COLS, ROWS, BLOCK, DIAMOND, TICK_MS, JUMP_BUFFER, HIT_BOTTOM } = R;
+  const STAGE_W = COLS * TILE; // 暫定。ステージの大きさ対応は後のタスクで行う
+  const STAGE_H = ROWS * TILE;
 
   // ---------- 進行 ----------
   let stage = null;

@@ -10,8 +10,6 @@
   const TILE = 32;
   const COLS = 25;
   const ROWS = 22;
-  const STAGE_W = COLS * TILE;
-  const STAGE_H = ROWS * TILE;
 
   const EMPTY = 0;
   const BLOCK = 1;   // 四角（回）: 乗れる
@@ -521,7 +519,7 @@
     b.mark([start.c - 2, start.r - 2, start.c + 2, start.r]); // 開始直後に菱型が触れないように
 
     decorate(b, m);
-    return { grid, start, goal };
+    return { cols: COLS, rows: ROWS, grid, start, goal };
   }
 
   // Extreme の経路。planSections の並びどおりに区間を置き、区間と区間の間は普通の足場でつなぐ。
@@ -624,7 +622,7 @@
     b.mark([start.c - 2, start.r - 2, start.c + 2, start.r]); // 開始直後に菱型が触れないように
 
     decorate(b, m);
-    return { grid, start, goal, sections };
+    return { cols: COLS, rows: ROWS, grid, start, goal, sections };
   }
 
   // 生成が続けて失敗したとき用（実際にはまず使われない）
@@ -635,7 +633,7 @@
     const start = { c: 1, r: r - 1 };
     const goal = { c: COLS - 2, r: r - 1 };
     grid[goal.r * COLS + goal.c] = GOAL;
-    return { grid, start, goal };
+    return { cols: COLS, rows: ROWS, grid, start, goal };
   }
 
   // ---------- 当たり判定 ----------
@@ -674,14 +672,15 @@
   };
 
   // 自機の当たり判定の外接矩形にかかるマスを順に fn(マスの値, 列, 行) に渡す。fn が値を返したらそれを返す
-  function scanTiles(grid, x, y, fn) {
+  function scanTiles(stage, x, y, fn) {
+    const { cols, rows, grid } = stage;
     const c0 = Math.max(0, Math.floor((x + HIT_LEFT) / TILE));
-    const c1 = Math.min(COLS - 1, Math.floor((x + HIT_RIGHT) / TILE));
+    const c1 = Math.min(cols - 1, Math.floor((x + HIT_RIGHT) / TILE));
     const r0 = Math.max(0, Math.floor((y + HIT_TOP) / TILE));
-    const r1 = Math.min(ROWS - 1, Math.floor((y + HIT_BOTTOM) / TILE));
+    const r1 = Math.min(rows - 1, Math.floor((y + HIT_BOTTOM) / TILE));
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
-        const v = grid[r * COLS + c];
+        const v = grid[r * cols + c];
         if (v !== EMPTY) {
           const out = fn(v, c, r);
           if (out) return out;
@@ -692,18 +691,19 @@
   }
 
   // その位置で四角ブロックか、ステージの左右・上の端にめり込むか（下の端は抜けられる）
-  function collides(grid, x, y) {
-    if (x + HIT_LEFT < 0 || x + HIT_RIGHT > STAGE_W || y + HIT_TOP < 0) return true;
+  // p は自機の状態（このタスクでは使わない）
+  function collides(stage, p, x, y) {
+    if (x + HIT_LEFT < 0 || x + HIT_RIGHT > stage.cols * TILE || y + HIT_TOP < 0) return true;
     const tri = hitbox(x, y);
-    return !!scanTiles(grid, x, y, (v, c, r) => v === BLOCK && overlaps(tri, squareAt(c, r)));
+    return !!scanTiles(stage, x, y, (v, c, r) => v === BLOCK && overlaps(tri, squareAt(c, r)));
   }
 
   // その位置でミス・クリアになるか
-  function touched(grid, x, y) {
-    if (y + HIT_BOTTOM > STAGE_H) return 'miss'; // ステージの下にはみ出た
+  function touched(stage, p, x, y) {
+    if (y + HIT_BOTTOM > stage.rows * TILE) return 'miss'; // ステージの下にはみ出た
     const tri = hitbox(x, y);
     let clear = false;
-    const miss = scanTiles(grid, x, y, (v, c, r) => {
+    const miss = scanTiles(stage, x, y, (v, c, r) => {
       if (v === DIAMOND && overlaps(tri, diamondAt(c, r))) return 'miss';
       if (v === GOAL && overlaps(tri, squareAt(c, r))) clear = true;
       return null;
@@ -719,38 +719,36 @@
     p.x = stage.start.c * TILE;
     p.y = (stage.start.r + 1) * TILE - HIT_BOTTOM; // 下のマスの上面に底辺をのせる
     p.vy = 0;
-    p.grounded = collides(stage.grid, p.x, p.y + 0.5);
+    p.grounded = collides(stage, p, p.x, p.y + 0.5);
     p.jumps = p.grounded ? 0 : 1;
     return p;
   }
 
   // 縦に動いてぶつかったとき、ぶつからない側の位置まで寄せる
-  function settle(grid, x, free, hit) {
+  function settle(stage, p, x, free, hit) {
     if (hit > free) { // 下向きにぶつかるのは底辺だけなので、ブロックの上面にぴったりのせる
       const y = Math.floor((hit + HIT_BOTTOM) / TILE) * TILE - HIT_BOTTOM;
-      if (y >= free && !collides(grid, x, y)) return y;
+      if (y >= free && !collides(stage, p, x, y)) return y;
     }
     for (let i = 0; i < 12; i++) {
       const mid = (free + hit) / 2;
-      if (collides(grid, x, mid)) hit = mid; else free = mid;
+      if (collides(stage, p, x, mid)) hit = mid; else free = mid;
     }
     return free;
   }
 
   // 1 tick 進める。ミス・クリアになったら 'miss' / 'clear' を返す
   function step(stage, p, input) {
-    const grid = stage.grid;
-
     // 横移動（1px ずつ当てる）
     const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     for (let i = 0; i < MOVE && dir; i++) {
-      if (collides(grid, p.x + dir, p.y)) break;
+      if (collides(stage, p, p.x + dir, p.y)) break;
       p.x += dir;
-      const hit = touched(grid, p.x, p.y);
+      const hit = touched(stage, p, p.x, p.y);
       if (hit) return hit;
     }
     // 歩いて足場から外れたら自由落下。空中で跳べるのは 1 回だけ
-    if (p.grounded && !collides(grid, p.x, p.y + 0.5)) {
+    if (p.grounded && !collides(stage, p, p.x, p.y + 0.5)) {
       p.grounded = false;
       p.jumps = Math.max(p.jumps, 1);
     }
@@ -775,19 +773,19 @@
     const dy = n ? p.vy / n : 0;
     for (let i = 0; i < n; i++) {
       const ny = p.y + dy;
-      if (collides(grid, p.x, ny)) {
-        p.y = settle(grid, p.x, p.y, ny);
+      if (collides(stage, p, p.x, ny)) {
+        p.y = settle(stage, p, p.x, p.y, ny);
         p.vy = 0;
         break;
       }
       p.y = ny;
-      const hit = touched(grid, p.x, p.y);
+      const hit = touched(stage, p, p.x, p.y);
       if (hit) return hit;
     }
-    const hit = touched(grid, p.x, p.y);
+    const hit = touched(stage, p, p.x, p.y);
     if (hit) return hit;
 
-    p.grounded = p.vy === 0 && collides(grid, p.x, p.y + 0.5);
+    p.grounded = p.vy === 0 && collides(stage, p, p.x, p.y + 0.5);
     if (p.grounded) p.jumps = 0;
     else if (p.jumps === 0) p.jumps = 1;
     return null;
@@ -809,16 +807,17 @@
   const SOLVE_MAX_TICKS = 60 * 120;
 
   // 当たり判定の三角形が本体のマス（正方形として扱う）に重なる難配置のビット
-  function touchedBodies(bodyOf, x, y) {
+  function touchedBodies(stage, bodyOf, x, y) {
+    const { cols, rows } = stage;
     const tri = hitbox(x, y);
     const c0 = Math.max(0, Math.floor((x + HIT_LEFT) / TILE));
-    const c1 = Math.min(COLS - 1, Math.floor((x + HIT_RIGHT) / TILE));
+    const c1 = Math.min(cols - 1, Math.floor((x + HIT_RIGHT) / TILE));
     const r0 = Math.max(0, Math.floor((y + HIT_TOP) / TILE));
-    const r1 = Math.min(ROWS - 1, Math.floor((y + HIT_BOTTOM) / TILE));
+    const r1 = Math.min(rows - 1, Math.floor((y + HIT_BOTTOM) / TILE));
     let m = 0;
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
-        const b = bodyOf[r * COLS + c];
+        const b = bodyOf[r * cols + c];
         if (b && overlaps(tri, squareAt(c, r))) m |= 1 << (b - 1);
       }
     }
@@ -854,7 +853,7 @@
     let best = Infinity;
     let avoid = 0;
     const done = (overflow) => (cuts ? { presses: best, avoid, overflow } : overflow ? null : Infinity);
-    add(0, 0, cuts ? touchedBodies(cuts.bodyOf, p.x, p.y) : 0);
+    add(0, 0, cuts ? touchedBodies(stage, cuts.bodyOf, p.x, p.y) : 0);
     let layer = [0];
     for (let presses = 0; presses <= maxPresses && layer.length; presses++) {
       const next = [];
@@ -873,7 +872,7 @@
             input.queue = mode === 2 ? 1 : 0;
             const r = step(stage, p, input);
             if (r === 'miss') continue;
-            const m = cuts ? M[i] | touchedBodies(cuts.bodyOf, p.x, p.y) : 0;
+            const m = cuts ? M[i] | touchedBodies(stage, cuts.bodyOf, p.x, p.y) : 0;
             if (r === 'clear') {
               const count = presses + (mode === 2 ? 1 : 0);
               if (!cuts) return count;
@@ -903,7 +902,7 @@
   function solveCuts(stage, maxStates = 1500000) {
     const hard = [];
     (stage.sections || []).forEach((s, i) => { if (s.tier === 'hard') hard.push(i); });
-    const bodyOf = new Uint8Array(COLS * ROWS);
+    const bodyOf = new Uint8Array(stage.cols * stage.rows);
     hard.forEach((si, k) => stage.sections[si].body.forEach((cell) => { bodyOf[cell] = k + 1; }));
     const r = search(stage, Infinity, maxStates, { bodyOf, full: (1 << hard.length) - 1 });
     return { presses: r.presses, bypassed: hard.filter((_, k) => r.avoid & (1 << k)), overflow: r.overflow };
@@ -975,7 +974,7 @@
   }
 
   self.Randactions = {
-    TILE, COLS, ROWS, STAGE_W, STAGE_H, EMPTY, BLOCK, DIAMOND, GOAL,
+    TILE, COLS, ROWS, EMPTY, BLOCK, DIAMOND, GOAL,
     TICK_MS, JUMP_BUFFER, HIT_BOTTOM, MODES, SECTIONS, sectionShape, planSections,
     makeRng, newSeed, makeBuilder, decorate, buildStage, buildExtreme, fallbackStage, generateStage, demoStage,
     collides, touched, resetPlayer, step, solve, solveCuts,
