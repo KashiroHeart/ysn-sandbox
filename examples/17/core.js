@@ -736,11 +736,18 @@
   }
 
   // ---------- プラットフォーム・水 ----------
-  // 足場の上面にのる判定は landTop にまとめる（Task 4 で動く足場の長方形を同じ判定に足す）。
+  // 足場の上面にのる判定は landTop にまとめる（置いた足場と、mv の位置にある動く足場の両方を見る）。
   // 足元が from から to へ（下向きに）動くとき、またぐ上面の y を返す。なければ -1
-  function landTop(stage, x, from, to) {
+  function landTop(stage, mv, x, from, to) {
     const left = x + HIT_LEFT;
     const right = x + HIT_RIGHT;
+    if (mv && mv.length) {
+      const ms = stage.movers;
+      for (let i = 0; i < ms.length; i++) {
+        const mTop = ms[i].r * TILE;
+        if (mTop >= from - EPS && mTop < to && right > mv[i * 2] + EPS && left < mv[i * 2] + TILE - EPS) return mTop;
+      }
+    }
     const r = Math.floor(to / TILE);
     const top = r * TILE;
     if (r >= stage.rows || top < from - EPS || top >= to) return -1;
@@ -753,18 +760,18 @@
   }
 
   // 足元が足場の上面ちょうどにあり、底辺が足場と重なっているか
-  function standsOnPlatform(stage, x, y) {
+  function standsOnPlatform(stage, mv, x, y) {
     const feet = y + HIT_BOTTOM;
     const r = Math.round(feet / TILE);
     if (Math.abs(feet - r * TILE) > EPS || r >= stage.rows) return false;
-    return landTop(stage, x, feet - EPS, feet + EPS * 2) >= 0 || landTop(stage, x, feet, feet + 1e-3) >= 0;
+    return landTop(stage, mv, x, feet - EPS, feet + EPS * 2) >= 0 || landTop(stage, mv, x, feet, feet + 1e-3) >= 0;
   }
 
   // 接地: 壁の上、または足場の上面ちょうど
-  const supported = (stage, p, x, y) => collides(stage, p, x, y + 0.5) || standsOnPlatform(stage, x, y);
+  const supported = (stage, p, x, y) => collides(stage, p, x, y + 0.5) || standsOnPlatform(stage, p.mv, x, y);
 
   // 水に触れているか（1）、足場の 32×16 と重なっているか（2）を、ビットで返す
-  function contact(stage, x, y) {
+  function contact(stage, mv, x, y) {
     const { cols, rows, grid } = stage;
     const c0 = Math.max(0, Math.floor((x + HIT_LEFT) / TILE));
     const c1 = Math.min(cols - 1, Math.floor((x + HIT_RIGHT) / TILE));
@@ -784,9 +791,17 @@
         } else if (overlaps(tri, [tx, ty, tx + TILE, ty, tx + TILE, ty + PLATFORM_H, tx, ty + PLATFORM_H])) bits |= 2;
       }
     }
+    if (mv && mv.length) {
+      const ms = stage.movers;
+      for (let i = 0; i < ms.length; i++) {
+        const tx = mv[i * 2];
+        const ty = ms[i].r * TILE;
+        if (overlaps(hitbox(x, y), [tx, ty, tx + TILE, ty, tx + TILE, ty + PLATFORM_H, tx, ty + PLATFORM_H])) bits |= 2;
+      }
+    }
     return bits;
   }
-  const inWater = (stage, x, y) => (contact(stage, x, y) & 1) !== 0;
+  const inWater = (stage, x, y) => (contact(stage, null, x, y) & 1) !== 0;
 
   // その位置でミス・クリアになるか
   function touched(stage, p, x, y) {
@@ -807,7 +822,7 @@
   }
 
   // ---------- 進行 ----------
-  // 自機の状態 p = { x, y, vy, grounded, jumps, got（取った鍵のビット）, open（鍵穴が消えたか） }、入力 input = { left, right, jump, queue }
+  // 自機の状態 p = { x, y, vy, grounded, jumps, got（取った鍵のビット）, open（鍵穴が消えたか）, mv（動く足場ごとの x と向き） }、入力 input = { left, right, jump, queue }
 
   // 開始位置に置く
   function resetPlayer(stage, p) {
@@ -816,6 +831,12 @@
     p.vy = 0;
     p.got = 0;
     p.open = false;
+    const ms = stage.movers || [];
+    if (!p.mv || p.mv.length !== ms.length * 2) p.mv = new Int32Array(ms.length * 2);
+    for (let i = 0; i < ms.length; i++) {
+      p.mv[i * 2] = ms[i].c * TILE;
+      p.mv[i * 2 + 1] = ms[i].dir;
+    }
     p.grounded = supported(stage, p, p.x, p.y);
     p.jumps = p.grounded ? 0 : 1;
     return p;
@@ -834,8 +855,49 @@
     return free;
   }
 
+  // 動く足場 i が x = nx に来たとき、その行の壁（四角ブロック・残っている鍵穴）か左右の端に重なるか
+  function moverBlocked(stage, p, i, nx) {
+    if (nx < 0 || nx + TILE > stage.cols * TILE) return true;
+    const r = stage.movers[i].r;
+    const c0 = Math.floor(nx / TILE);
+    const c1 = Math.floor((nx + TILE - EPS) / TILE);
+    for (let c = c0; c <= c1; c++) {
+      const v = stage.grid[r * stage.cols + c];
+      if (v === BLOCK || (v === KEYHOLE && !p.open)) return true;
+    }
+    return false;
+  }
+
   // 1 tick 進める。ミス・クリアになったら 'miss' / 'clear' を返す
   function step(stage, p, input) {
+    // 動く足場: 乗っているものを調べ、全部動かし、乗っていた分だけ自機を運ぶ
+    const mv = p.mv;
+    if (mv.length) {
+      const ms = stage.movers;
+      let ride = -1;
+      const feet = p.y + HIT_BOTTOM;
+      for (let i = 0; i < ms.length; i++) {
+        if (Math.abs(feet - ms[i].r * TILE) <= EPS && p.x + HIT_RIGHT > mv[i * 2] + EPS && p.x + HIT_LEFT < mv[i * 2] + TILE - EPS) {
+          ride = i;
+          break;
+        }
+      }
+      let moved = 0;
+      for (let i = 0; i < ms.length; i++) {
+        const x0 = mv[i * 2];
+        const nx = x0 + mv[i * 2 + 1] * ms[i].speed;
+        if (moverBlocked(stage, p, i, nx)) mv[i * 2 + 1] = -mv[i * 2 + 1];
+        else mv[i * 2] = nx;
+        if (i === ride) moved = mv[i * 2] - x0;
+      }
+      const cd = moved < 0 ? -1 : 1;
+      for (let k = Math.abs(moved); k > 0; k--) {
+        if (collides(stage, p, p.x + cd, p.y)) break;
+        p.x += cd;
+        const hit = touched(stage, p, p.x, p.y);
+        if (hit) return hit;
+      }
+    }
     // 横移動（1px ずつ当てる）
     const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     for (let i = 0; i < MOVE && dir; i++) {
@@ -872,7 +934,7 @@
     for (let i = 0; i < n; i++) {
       const ny = p.y + dy;
       if (dy > 0) { // 足場の上面をまたいだら、上面にのせて止める
-        const top = landTop(stage, p.x, p.y + HIT_BOTTOM, ny + HIT_BOTTOM);
+        const top = landTop(stage, p.mv, p.x, p.y + HIT_BOTTOM, ny + HIT_BOTTOM);
         if (top >= 0) {
           p.y = top - HIT_BOTTOM;
           p.vy = 0;
@@ -892,7 +954,7 @@
     if (hit) return hit;
 
     p.grounded = p.vy === 0 && supported(stage, p, p.x, p.y);
-    if (p.grounded || contact(stage, p.x, p.y) || standsOnPlatform(stage, p.x, p.y)) p.jumps = 0;
+    if (p.grounded || contact(stage, p.mv, p.x, p.y) || standsOnPlatform(stage, p.mv, p.x, p.y)) p.jumps = 0;
     else if (p.jumps === 0) p.jumps = 1;
     return null;
   }
