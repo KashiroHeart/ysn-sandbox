@@ -4,8 +4,10 @@
 // 難易度は Easy / Hard / Extreme。Extreme は生成に時間がかかるので、Easy / Hard とは別の Worker で作る。
 // Custom Mode は自分で作ったステージを遊ぶ。データ・編集の規則・コードは custom.js にある。
 // 編集画面の Test play はテスト開始位置（無ければスタート）から始め、ミス・クリアで FLASH_MS 後に編集画面へ自動で戻る。
-// カスタムステージのプレイ中は、左下のボタンか Esc で編集画面（Test play）・メニュー（メニューの Play）へ戻れる
-// （クリアもミスもできないステージを作れるので、抜け道を必ず用意する）。
+// プレイ中の Esc と左下のボタンは、難易度・メニューの Play ではポーズ（Resume / Back to title / Back to menu）を開き、
+// Test play では編集画面へ戻る（クリアもミスもできないステージを作れるので、抜け道を必ず用意する）。
+// 編集画面には右クリックの移動プラットフォーム設定、Stage（タイトル・大きさ）、Save image（PNG 保存）がある。
+// コードは RA2.（deflate + base64url の JSON）で書き出し、#16 の RA1. も読める。
 //
 // 画面は .app[data-screen] = title | play | pause | miss | clear | menu | show-code | load-code | edit で切り替える。
 // ゲームは 60 tick/秒の固定ステップで進め、描画は requestAnimationFrame で tick の間を補間する。
@@ -695,7 +697,7 @@
 
   // ---------- 入力 ----------
   const down = new Set(); // 押されているキー（e.code）
-  let stale = new Set();  // 編集画面で、一度離すまで無視するキー（Test play から押しっぱなしで戻ってきたもの）
+  let stale = new Set();  // 一度離すまで無視するキー（Test play から編集画面へ、ポーズからプレイへ押しっぱなしで戻ってきたもの）
   const MOVE_KEYS = { KeyW: [0, -1], KeyA: [-1, 0], KeyS: [0, 1], KeyD: [1, 0] };
 
   window.addEventListener('keydown', (e) => {
