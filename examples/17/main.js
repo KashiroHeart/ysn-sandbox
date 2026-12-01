@@ -288,7 +288,7 @@
     menuButtons.edit.textContent = custom ? 'Edit' : 'Create new';
     menuButtons.play.disabled = !playable;
     menuButtons.show.disabled = !custom;
-    menuButtons.image.disabled = !custom; // Save image は Show code と同じ条件（動作は後で）
+    menuButtons.image.disabled = !custom; // Save image は Show code と同じ条件
     menuStageTitle.hidden = !custom;
     menuStageTitle.textContent = custom ? custom.data.title || '(Untitled)' : '';
     menuStatus.textContent = !custom ? 'No stage loaded.' : playable ? '' : 'Place a start and a goal to play.';
