@@ -14,9 +14,7 @@
 
   const R = self.Randactions;
   const Custom = self.RandactionsCustom; // C は描画の色に使っているので別の名前にする
-  const { TILE, COLS, ROWS, BLOCK, DIAMOND, TICK_MS, JUMP_BUFFER, HIT_BOTTOM } = R;
-  const STAGE_W = COLS * TILE; // 暫定。ステージの大きさ対応は後のタスクで行う
-  const STAGE_H = ROWS * TILE;
+  const { TILE, BLOCK, DIAMOND, PLATFORM, MOVER, WATER, KEY, KEYHOLE, TICK_MS, JUMP_BUFFER, HIT_BOTTOM } = R;
 
   // ---------- 進行 ----------
   let stage = null;
@@ -40,7 +38,7 @@
   // ---------- 画面 ----------
   const app = document.querySelector('.app');
   const canvas = document.getElementById('field');
-  const ctx = canvas.getContext('2d');
+  let ctx = canvas.getContext('2d'); // drawStage は opt.ctx で別の canvas に描ける
   const titleScreen = document.getElementById('title');
   const startButtons = [...document.querySelectorAll('button[data-mode]')];
   const hud = document.getElementById('hud');
@@ -239,8 +237,8 @@
       custom = Custom.createEditor();
       save();
     }
-    cam.x = STAGE_W / 2; // メニューから入ったときはステージの中央を映す
-    cam.y = STAGE_H / 2;
+    cam.x = custom.data.cols * TILE / 2; // メニューから入ったときはステージの中央を映す
+    cam.y = custom.data.rows * TILE / 2;
     testButton.disabled = !Custom.canTest(custom.data);
     show('edit');
   }
@@ -314,7 +312,7 @@
   // ---------- 編集画面 ----------
   // 倍率はプレイ中と同じ。視点 cam（画面の中央に映すステージ上の点、px）を WASD で 1 マスずつ動かす。
   // 左ボタンは選んでいる道具、右ボタンは消しゴム。押してから離すまでを Undo の 1 手にする（custom.begin〜end）
-  const cam = { x: STAGE_W / 2, y: STAGE_H / 2 };
+  const cam = { x: 0, y: 0 }; // openEditor がステージの中央に置く
   const toolButtons = [...editUi.querySelectorAll('button[data-tool]')];
   const checkButton = editUi.querySelector('[data-edit="check"]');
   const testButton = editUi.querySelector('[data-edit="test"]');
@@ -325,8 +323,8 @@
   let pointer = null; // キャンバスの上のカーソルの位置 { x, y }（枠を描くマスを求める）
 
   function moveView(dc, dr) {
-    cam.x = Math.min(STAGE_W, Math.max(0, cam.x + dc * TILE));
-    cam.y = Math.min(STAGE_H, Math.max(0, cam.y + dr * TILE));
+    cam.x = Math.min(custom.data.cols * TILE, Math.max(0, cam.x + dc * TILE));
+    cam.y = Math.min(custom.data.rows * TILE, Math.max(0, cam.y + dr * TILE));
   }
 
   function selectTool(t) {
@@ -570,15 +568,19 @@
   const css = getComputedStyle(document.documentElement);
   const token = (name, fallback) => css.getPropertyValue(name).trim() || fallback;
   const C = {
-    bg: token('--bg', '#eceff4'),
-    field: token('--field', '#f7f9fc'),
-    grid: token('--grid', 'rgba(37, 89, 214, .07)'),
-    edge: token('--edge', 'rgba(37, 89, 214, .3)'),
-    block: token('--block', '#2f63d8'),
-    blockFill: token('--block-fill', '#dfe7fb'),
-    diamond: token('--diamond', '#17358a'),
-    goal: token('--goal', '#f4bf1c'),
+    bg: token('--bg', '#f4ecee'),
+    field: token('--field', '#fcf7f8'),
+    grid: token('--grid', 'rgba(214, 37, 60, .07)'),
+    edge: token('--edge', 'rgba(214, 37, 60, .3)'),
+    block: token('--block', '#d82f47'),
+    blockFill: token('--block-fill', '#fbdfe2'),
+    diamond: token('--diamond', '#3d3d3d'),
+    goal: token('--goal', '#2b9af3'),
     player: token('--player', '#1b4cd4'),
+    platform: token('--platform', '#7a4fd0'),
+    key: token('--key', '#e08a00'),
+    keyhole: token('--keyhole', '#1f9d6b'),
+    water: token('--water', 'rgba(43, 154, 243, .28)'),
   };
 
   const view = { w: 0, h: 0, dpr: 1 };
@@ -616,10 +618,10 @@
     ctx.stroke();
   }
 
-  function drawGoal(x, y, now) {
+  function drawGoal(x, y, now, still) {
     const cx = x + TILE / 2;
     const cy = y + TILE / 2;
-    if (!reduceMotion.matches) { // 広がって消える輪
+    if (!still && !reduceMotion.matches) { // 広がって消える輪
       const t = (now % 1800) / 1800;
       ctx.globalAlpha = (1 - t) * 0.55;
       ctx.beginPath();
@@ -645,45 +647,164 @@
     ctx.fill();
   }
 
-  function drawStage(s, ox, oy, now) {
-    ctx.fillStyle = C.field;
-    ctx.fillRect(0, 0, STAGE_W, STAGE_H);
-
-    ctx.beginPath();
-    for (let c = 1; c < COLS; c++) { ctx.moveTo(c * TILE + 0.5, 0); ctx.lineTo(c * TILE + 0.5, STAGE_H); }
-    for (let r = 1; r < ROWS; r++) { ctx.moveTo(0, r * TILE + 0.5); ctx.lineTo(STAGE_W, r * TILE + 0.5); }
-    ctx.strokeStyle = C.grid;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    // 枠。下の端は落ちるとミスなので破線
-    ctx.strokeStyle = C.edge;
+  // ---------- 新しいブロック ----------
+  // プラットフォーム（静止・移動）: マスの上半分 32×16。左右は 1 本線、上下は二重線で、二重線の間以外を塗る
+  function drawPlatform(x, y) {
+    ctx.fillStyle = C.platform;
+    ctx.globalAlpha = 0.28;
+    ctx.fillRect(x + 2, y + 6, TILE - 4, 4);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = C.platform;
     ctx.lineWidth = 2;
+    ctx.lineJoin = 'miter';
     ctx.beginPath();
-    ctx.moveTo(-1, STAGE_H);
-    ctx.lineTo(-1, -1);
-    ctx.lineTo(STAGE_W + 1, -1);
-    ctx.lineTo(STAGE_W + 1, STAGE_H);
+    for (const dy of [1, 5, 11, 15]) { ctx.moveTo(x, y + dy); ctx.lineTo(x + TILE, y + dy); }
+    ctx.moveTo(x + 1, y + 1); ctx.lineTo(x + 1, y + 15);
+    ctx.moveTo(x + TILE - 1, y + 1); ctx.lineTo(x + TILE - 1, y + 15);
     ctx.stroke();
-    ctx.setLineDash([6, 6]);
-    ctx.beginPath();
-    ctx.moveTo(-1, STAGE_H + 1);
-    ctx.lineTo(STAGE_W + 1, STAGE_H + 1);
-    ctx.stroke();
-    ctx.setLineDash([]);
+  }
 
-    const c0 = Math.max(0, Math.floor(-ox / TILE));
-    const c1 = Math.min(COLS - 1, Math.floor((view.w - ox) / TILE));
-    const r0 = Math.max(0, Math.floor(-oy / TILE));
-    const r1 = Math.min(ROWS - 1, Math.floor((view.h - oy) / TILE));
-    for (let r = r0; r <= r1; r++) {
-      for (let c = c0; c <= c1; c++) {
-        const v = s.grid[r * COLS + c];
-        if (v === BLOCK) drawBlock(c * TILE, r * TILE);
-        else if (v === DIAMOND) drawDiamond(c * TILE, r * TILE);
-      }
+  // 移動プラットフォームの矢印: 向きに合わせた山形を、速さ Low / Middle / High で 1 / 2 / 3 個、マスの下半分に描く
+  function drawArrows(x, y, dir, speed) {
+    const n = speed + 1;
+    const gap = 8;
+    const cy = y + 24;
+    ctx.strokeStyle = C.platform;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'miter';
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const cx = x + TILE / 2 + (i - (n - 1) / 2) * gap;
+      ctx.moveTo(cx - dir * 3, cy - 4);
+      ctx.lineTo(cx + dir * 3, cy);
+      ctx.lineTo(cx - dir * 3, cy + 4);
     }
-    if (s.goal) drawGoal(s.goal.c * TILE, s.goal.r * TILE, now);
+    ctx.stroke();
+  }
+
+  function drawWater(x, y) {
+    ctx.fillStyle = C.water;
+    ctx.fillRect(x, y, TILE, TILE);
+  }
+
+  // 鍵: 輪・軸・歯。bob は上下の揺れ（px）
+  function drawKey(x, y, bob) {
+    const cx = x + 16;
+    ctx.strokeStyle = C.key;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(cx, y + 9 + bob, 5, 0, Math.PI * 2);
+    ctx.moveTo(cx, y + 14 + bob);
+    ctx.lineTo(cx, y + 27 + bob);
+    ctx.moveTo(cx, y + 22 + bob);
+    ctx.lineTo(cx + 5, y + 22 + bob);
+    ctx.moveTo(cx, y + 27 + bob);
+    ctx.lineTo(cx + 4, y + 27 + bob);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+  }
+
+  // 鍵穴: 四角ブロックの見た目の、内側の線を前方後円墳の形（上が円、下が台形）にして中を塗る
+  function drawKeyhole(x, y) {
+    ctx.fillStyle = C.keyhole;
+    ctx.globalAlpha = 0.18;
+    ctx.fillRect(x + 2, y + 2, TILE - 4, TILE - 4);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = C.keyhole;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + 1, y + 1, TILE - 2, TILE - 2);
+    ctx.beginPath();
+    ctx.arc(x + 16, y + 12.5, 4.5, 0, Math.PI * 2);
+    ctx.moveTo(x + 14, y + 15.5);
+    ctx.lineTo(x + 18, y + 15.5);
+    ctx.lineTo(x + 21, y + 24);
+    ctx.lineTo(x + 11, y + 24);
+    ctx.closePath();
+    ctx.fillStyle = C.keyhole;
+    ctx.fill();
+  }
+
+  // s: { cols, rows, grid, goal, （プレイ中は movers）, （エディタは opts） }。
+  // play: プレイ中の自機の状態（got・open・mv）か null（エディタ・背景・画像。足場は置いた位置、鍵と鍵穴はすべて描く）。
+  // ox, oy: ステージの左上の画面上の位置。opt: { arrows: 足場の矢印, still: アニメーションを止める, ctx: 描き先, view: { w, h } 見える範囲 }
+  function drawStage(s, play, ox, oy, now, opt = {}) {
+    const prevCtx = ctx;
+    if (opt.ctx) ctx = opt.ctx;
+    try {
+      const { cols, rows } = s;
+      const W = cols * TILE;
+      const H = rows * TILE;
+      const vw = (opt.view || view).w;
+      const vh = (opt.view || view).h;
+      const still = !!opt.still || reduceMotion.matches;
+
+      ctx.fillStyle = C.field;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.beginPath();
+      for (let c = 1; c < cols; c++) { ctx.moveTo(c * TILE + 0.5, 0); ctx.lineTo(c * TILE + 0.5, H); }
+      for (let r = 1; r < rows; r++) { ctx.moveTo(0, r * TILE + 0.5); ctx.lineTo(W, r * TILE + 0.5); }
+      ctx.strokeStyle = C.grid;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // 枠。下の端は落ちるとミスなので破線
+      ctx.strokeStyle = C.edge;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-1, H);
+      ctx.lineTo(-1, -1);
+      ctx.lineTo(W + 1, -1);
+      ctx.lineTo(W + 1, H);
+      ctx.stroke();
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(-1, H + 1);
+      ctx.lineTo(W + 1, H + 1);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const c0 = Math.max(0, Math.floor(-ox / TILE));
+      const c1 = Math.min(cols - 1, Math.floor((vw - ox) / TILE));
+      const r0 = Math.max(0, Math.floor(-oy / TILE));
+      const r1 = Math.min(rows - 1, Math.floor((vh - oy) / TILE));
+      const keys = play ? R.keysOf(s) : null;
+      const bob = still ? 0 : Math.sin(now / 280) * 2;
+      for (let r = r0; r <= r1; r++) {
+        for (let c = c0; c <= c1; c++) {
+          const i = r * cols + c;
+          const v = s.grid[i];
+          if (!v) continue;
+          const x = c * TILE;
+          const y = r * TILE;
+          if (v === BLOCK) drawBlock(x, y);
+          else if (v === DIAMOND) drawDiamond(x, y);
+          else if (v === PLATFORM) drawPlatform(x, y);
+          else if (v === WATER) drawWater(x, y);
+          else if (v === KEY) {
+            if (!(play && (play.got >> keys.indexOf(i)) & 1)) drawKey(x, y, bob);
+          } else if (v === KEYHOLE) {
+            if (!(play && play.open)) drawKeyhole(x, y);
+          } else if (v === MOVER && !play) { // 置いた位置の移動プラットフォーム
+            drawPlatform(x, y);
+            const o = s.opts && s.opts.get(i);
+            if (opt.arrows && o) drawArrows(x, y, o.dir ? 1 : -1, o.speed);
+          }
+        }
+      }
+      // プレイ中の移動プラットフォームは mv の位置に描く
+      if (play && s.movers) {
+        s.movers.forEach((m, i) => {
+          const x = play.mv[2 * i];
+          if (x + TILE < -ox || x > vw - ox) return;
+          drawPlatform(x, m.r * TILE);
+        });
+      }
+      if (s.goal) drawGoal(s.goal.c * TILE, s.goal.r * TILE, now, !!opt.still);
+    } finally {
+      ctx = prevCtx;
+    }
   }
 
   // テスト開始位置（△）。自機と同じ形を輪郭だけで描く
@@ -716,7 +837,7 @@
   function drawHover() {
     if (!pointer) return;
     const { c, r } = cellAt(pointer.x, pointer.y);
-    if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return;
+    if (c < 0 || c >= custom.data.cols || r < 0 || r >= custom.data.rows) return;
     ctx.globalAlpha = 0.55;
     ctx.strokeStyle = C.player;
     ctx.lineWidth = 2;
@@ -725,11 +846,13 @@
   }
 
   // タイトルなどの背景の視点。ステージの上をゆっくり動く
-  function driftView(now) {
+  function driftView(now, cols, rows) {
     const t = reduceMotion.matches ? 0 : now;
+    const w = cols * TILE;
+    const h = rows * TILE;
     return [
-      STAGE_W / 2 + Math.sin(t * 0.00009) * STAGE_W * 0.3,
-      STAGE_H / 2 + Math.sin(t * 0.00013 + 1) * STAGE_H * 0.25,
+      w / 2 + Math.sin(t * 0.00009) * w * 0.3,
+      h / 2 + Math.sin(t * 0.00013 + 1) * h * 0.25,
     ];
   }
 
@@ -747,13 +870,13 @@
     let cy;
     if (screen === 'edit' || (custom && BACKDROP.includes(screen))) {
       marks = custom.data;
-      s = { grid: marks.grid, goal: marks.goal };
-      [cx, cy] = screen === 'edit' ? [cam.x, cam.y] : driftView(now);
+      s = marks; // custom.data（cols・rows・grid・opts・goal）をそのまま描く
+      [cx, cy] = screen === 'edit' ? [cam.x, cam.y] : driftView(now, s.cols, s.rows);
     } else if (screen === 'title' || BACKDROP.includes(screen)) {
       s = demo;
       px = s.start.c * TILE;
       py = (s.start.r + 1) * TILE - HIT_BOTTOM;
-      [cx, cy] = driftView(now);
+      [cx, cy] = driftView(now, s.cols, s.rows);
     } else { // 自機が画面の中央に来るように
       px = Math.round((player.prevX + (player.x - player.prevX) * alpha) * dpr) / dpr;
       py = Math.round((player.prevY + (player.y - player.prevY) * alpha) * dpr) / dpr;
@@ -762,7 +885,8 @@
     }
     const [ox, oy] = viewOffset(cx, cy);
     ctx.setTransform(dpr, 0, 0, dpr, ox * dpr, oy * dpr);
-    drawStage(s, ox, oy, now);
+    const inPlay = !marks && screen !== 'title' && !BACKDROP.includes(screen);
+    drawStage(s, inPlay ? player : null, ox, oy, now, { arrows: screen === 'edit' });
     if (marks) drawMarks(marks); else drawPlayer(px, py);
     if (screen === 'edit') drawHover();
   }

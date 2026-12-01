@@ -1,31 +1,35 @@
 /* #17 Randactions 2 */
 :root {
   /* 画面 */
-  --bg: #eceff4;           /* ページとステージの外 */
-  --ink: #14204a;
-  --muted: #56648a;
-  --blue: #2559d6;
-  --blue-hover: #1d4cc2;
-  --blue-press: #183f9f;
-  --key-line: rgba(37, 89, 214, .32);
-  --dialog: #13224f;
+  --bg: #f4ecee;           /* ページとステージの外 */
+  --ink: #4a1417;
+  --muted: #8a565b;
+  --main: #d6253c;
+  --main-hover: #c21d30;
+  --main-press: #9f1828;
+  --key-line: rgba(214, 37, 60, .32);
+  --dialog: #4f1318;
   --dialog-line: rgba(255, 255, 255, .22);
-  --dialog-ink: #e6ecff;
-  --miss: #6aa6ff;         /* 「Miss!」は青文字 */
-  --clear: #ffd23f;        /* 「Stage Clear!」は黄文字 */
+  --dialog-ink: #ffe6e8;
+  --miss: #ff6a8d;         /* 「Miss!」は淡い赤の文字 */
+  --clear: #2b9af3;        /* 「Stage Clear!」はゴールと同じ空色の文字 */
   --panel: rgba(247, 249, 252, .86); /* 編集画面に浮かせるバー */
-  --panel-line: rgba(37, 89, 214, .2);
+  --panel-line: rgba(214, 37, 60, .2);
   --error: #c2334d;
 
   /* ステージ（main.js が canvas の描画に使う） */
-  --field: #f7f9fc;
-  --grid: rgba(37, 89, 214, .07);
-  --edge: rgba(37, 89, 214, .3);
-  --block: #2f63d8;
-  --block-fill: #dfe7fb;
-  --diamond: #17358a;
-  --goal: #f4bf1c;
+  --field: #fcf7f8;
+  --grid: rgba(214, 37, 60, .07);
+  --edge: rgba(214, 37, 60, .3);
+  --block: #d82f47;
+  --block-fill: #fbdfe2;
+  --diamond: #3d3d3d;
+  --goal: #2b9af3;
   --player: #1b4cd4;
+  --platform: #7a4fd0;      /* 足場: 紫（赤・グレー・青・空色と離す） */
+  --key: #e08a00;           /* 鍵: 橙 */
+  --keyhole: #1f9d6b;       /* 鍵穴: 緑 */
+  --water: rgba(43, 154, 243, .28);
 
   --font: "Chakra Petch", system-ui, -apple-system, "Segoe UI", sans-serif;
   --ease: cubic-bezier(.22, 1, .36, 1);
@@ -78,12 +82,12 @@ body {
 .btn:active { transform: translateY(1px); }
 .btn:focus-visible { outline: 3px solid var(--miss); outline-offset: 3px; }
 .btn-primary {
-  background: var(--blue);
+  background: var(--main);
   color: #fff;
-  box-shadow: 0 3px 0 var(--blue-press), 0 10px 24px rgba(37, 89, 214, .25);
+  box-shadow: 0 3px 0 var(--main-press), 0 10px 24px rgba(214, 37, 60, .25);
 }
-.btn-primary:hover { background: var(--blue-hover); }
-.btn-primary:active { box-shadow: 0 2px 0 var(--blue-press), 0 6px 16px rgba(37, 89, 214, .22); }
+.btn-primary:hover { background: var(--main-hover); }
+.btn-primary:active { box-shadow: 0 2px 0 var(--main-press), 0 6px 16px rgba(214, 37, 60, .22); }
 .btn-ghost {
   background: transparent;
   border-color: var(--dialog-line);
@@ -94,9 +98,9 @@ body {
 .btn-outline {
   background: rgba(255, 255, 255, .6); /* 背景に流れるステージの上でも文字が読めるように */
   border-color: var(--key-line);
-  color: var(--blue);
+  color: var(--main);
 }
-.btn-outline:hover { background: #eef2fb; border-color: rgba(37, 89, 214, .5); }
+.btn-outline:hover { background: #fbeef0; border-color: rgba(214, 37, 60, .5); }
 .btn-outline:disabled { opacity: .5; cursor: default; }
 .btn-outline:disabled:hover { background: rgba(255, 255, 255, .6); border-color: var(--key-line); }
 .btn-small { height: 40px; padding: 0 16px; border-radius: 10px; font-size: 15px; }
@@ -111,7 +115,7 @@ body {
   border-bottom-width: 3px;
   border-radius: 6px;
   background: #fff;
-  color: var(--blue-press);
+  color: var(--main-press);
   font: 600 13px/1 var(--font);
 }
 .key-wide { min-width: 64px; }
@@ -128,7 +132,7 @@ body {
   padding: 32px 16px 11vh;   /* 下を厚くしてタイトルを中央よりやや上に置く */
   text-align: center;
   background:
-    radial-gradient(70% 60% at 50% 42%, rgba(236, 239, 244, .95), rgba(236, 239, 244, .8) 65%, rgba(236, 239, 244, .68));
+    radial-gradient(70% 60% at 50% 42%, rgba(244, 236, 238, .95), rgba(244, 236, 238, .8) 65%, rgba(244, 236, 238, .68));
   animation: fade .4s var(--ease);
 }
 .glyphs {
@@ -145,7 +149,7 @@ body {
 
 .game-title {
   margin: 0;
-  color: var(--blue);
+  color: var(--main);
   font-size: clamp(50px, 12.5vw, 124px);
   font-weight: 700;
   line-height: .95;
@@ -166,7 +170,7 @@ body {
 .btn-start { min-width: 184px; height: 56px; font-size: 18px; }
 .btn-primary:disabled { cursor: default; }
 .btn-primary:disabled:not([aria-busy="true"]) { opacity: .5; }
-.btn-primary:disabled:hover { background: var(--blue); }
+.btn-primary:disabled:hover { background: var(--main); }
 .btn-custom { min-width: 184px; height: 48px; margin-top: 14px; }
 
 .legend {
@@ -203,7 +207,7 @@ body {
 /* ---------- Custom Mode のメニュー・コード ---------- */
 .screen-title {
   margin: 0;
-  color: var(--blue);
+  color: var(--main);
   font-size: clamp(34px, 8vw, 52px);
   font-weight: 700;
   line-height: 1;
@@ -235,7 +239,7 @@ body {
   user-select: text;
   -webkit-user-select: text;
 }
-.code-box:focus { outline: none; border-color: var(--blue); }
+.code-box:focus { outline: none; border-color: var(--main); }
 .code-note,
 .code-error {
   min-height: 1.5em;
@@ -277,7 +281,7 @@ body {
   background: var(--panel);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
-  box-shadow: 0 8px 24px rgba(19, 34, 79, .12);
+  box-shadow: 0 8px 24px rgba(79, 19, 24, .12);
   transform: translateX(-50%);
   pointer-events: auto;
 }
@@ -295,8 +299,8 @@ body {
   background: transparent;
   cursor: pointer;
 }
-.tool:hover { background: rgba(37, 89, 214, .06); }
-.tool[aria-pressed="true"] { background: var(--block-fill); border-color: var(--blue); }
+.tool:hover { background: rgba(214, 37, 60, .06); }
+.tool[aria-pressed="true"] { background: var(--block-fill); border-color: var(--main); }
 .tool:focus-visible { outline: 3px solid var(--miss); outline-offset: 2px; }
 .tool svg { width: 22px; height: 22px; }
 .tool-key {
@@ -348,7 +352,7 @@ body {
   display: grid;
   place-items: center;
   padding: 16px;
-  background: rgba(19, 34, 79, .3);
+  background: rgba(79, 19, 24, .3);
   animation: fade .2s ease-out;
 }
 .dialog {
@@ -357,7 +361,7 @@ body {
   height: 288px;
   border-radius: 20px;
   background: var(--dialog);
-  box-shadow: 0 28px 64px rgba(10, 20, 52, .38), inset 0 0 0 1px rgba(255, 255, 255, .06);
+  box-shadow: 0 28px 64px rgba(52, 10, 13, .38), inset 0 0 0 1px rgba(255, 255, 255, .06);
   color: var(--dialog-ink);
   outline: none;
   animation: pop .32s var(--ease);
