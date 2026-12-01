@@ -5,14 +5,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { R, C } = require('./helpers.js');
 
-const at = (d, c, r) => d.grid[r * R.COLS + c];
-const floor = (d, r) => { for (let c = 0; c < R.COLS; c++) C.apply(d, 'block', c, r); };
+const at = (d, c, r) => d.grid[r * d.cols + c];
+const floor = (d, r) => { for (let c = 0; c < d.cols; c++) C.apply(d, 'block', c, r); };
 
 // ---------- 編集の規則 ----------
 
 test('create は空の盤面と、置いていない 3 つの印を作る', () => {
   const d = C.create();
-  assert.equal(d.grid.length, R.COLS * R.ROWS);
+  assert.equal(d.grid.length, d.cols * d.rows);
   assert.ok(d.grid.every((v) => v === R.EMPTY));
   assert.deepEqual([d.start, d.goal, d.test], [null, null, null]);
 });
@@ -72,7 +72,7 @@ test('Eraser はマスと印を消す', () => {
 
 test('範囲外は何もしない', () => {
   const d = C.create();
-  for (const [c, r] of [[-1, 0], [R.COLS, 0], [0, -1], [0, R.ROWS]]) {
+  for (const [c, r] of [[-1, 0], [d.cols, 0], [0, -1], [0, d.rows]]) {
     for (const tool of C.TOOLS) assert.equal(C.apply(d, tool, c, r), false);
   }
   assert.ok(C.same(d, C.create()));
@@ -107,7 +107,7 @@ test('toStage はゴールのマスを GOAL にした盤面の写しを作る', 
   C.apply(d, 'test', 10, 19);
   const s = C.toStage(d);
   assert.notEqual(s.grid, d.grid);
-  assert.equal(s.grid[19 * R.COLS + 20], R.GOAL);
+  assert.equal(s.grid[19 * s.cols + 20], R.GOAL);
   assert.equal(at(d, 20, 19), R.EMPTY);
   assert.deepEqual([s.start, s.goal, s.mode], [{ c: 2, r: 19 }, { c: 20, r: 19 }, 'custom']);
   assert.deepEqual(C.toStage(d, true).start, { c: 10, r: 19 });
@@ -150,7 +150,7 @@ test('checkLabel は判定の結果を文言にする', () => {
 
 // ---------- 編集の履歴 ----------
 
-const cell = (e, c, r) => e.data.grid[r * R.COLS + c];
+const cell = (e, c, r) => e.data.grid[r * e.data.cols + c];
 
 test('begin〜end の 1 回の操作を 1 手として戻す', () => {
   const e = C.createEditor();
@@ -236,4 +236,76 @@ test('操作の途中で undo すると、その操作を終えてから戻す',
   e.begin(); e.paint('block', 1, 1);
   assert.equal(e.undo(), true);
   assert.ok(C.same(e.data, C.create()));
+});
+
+// ---------- Randactions 2 の道具・設定・大きさ ----------
+
+test('道具は 11 個で、キーは 1〜0 と E', () => {
+  assert.deepEqual(C.TOOLS, ['block', 'diamond', 'platform', 'mover', 'water', 'key', 'keyhole', 'start', 'goal', 'test', 'erase']);
+  assert.deepEqual(C.TOOL_KEYS, ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'E']);
+});
+
+test('移動プラットフォームは Left・Low で置かれ、上書きや消去で設定も消える', () => {
+  const d = C.create();
+  C.apply(d, 'mover', 3, 3);
+  assert.deepEqual(C.optionAt(d, 3, 3), { dir: 0, speed: 0 });
+  assert.equal(C.setOption(d, 3, 3, { dir: 1, speed: 2 }), true);
+  assert.equal(C.setOption(d, 3, 3, { dir: 1, speed: 2 }), false);
+  C.apply(d, 'water', 3, 3);
+  assert.equal(C.optionAt(d, 3, 3), null);
+  assert.equal(d.opts.size, 0);
+});
+
+test('鍵は 30 個まで', () => {
+  const d = C.create();
+  for (let i = 0; i < 30; i++) assert.equal(C.apply(d, 'key', i % 25, 1 + Math.floor(i / 25)), true);
+  assert.equal(C.apply(d, 'key', 10, 10), false);
+});
+
+test('resize は左下を基準にし、はみ出したものを消す', () => {
+  const d = C.create();
+  C.apply(d, 'block', 0, 21);
+  C.apply(d, 'mover', 24, 21);
+  C.apply(d, 'start', 2, 0);
+  assert.equal(C.resize(d, 20, 12), true);
+  assert.deepEqual([d.cols, d.rows], [20, 12]);
+  assert.equal(d.grid[11 * 20 + 0], R.BLOCK);
+  assert.equal(d.opts.size, 0);
+  assert.equal(d.start, null);
+  assert.equal(C.resize(d, 9, 12), false);
+  assert.equal(C.resize(d, 20, 41), false);
+  assert.equal(C.resize(d, 20.5, 12), false);
+});
+
+test('configure はタイトルと大きさを 1 手で変え、Undo で戻る', () => {
+  const ed = C.createEditor();
+  C.apply(ed.data, 'mover', 1, 21);
+  assert.equal(ed.configure({ title: 'Gate', cols: 30, rows: 22 }), true);
+  assert.equal(ed.data.title, 'Gate');
+  assert.equal(ed.undo(), true);
+  assert.deepEqual([ed.data.title, ed.data.cols], ['', 25]);
+  assert.equal(ed.configure({ title: 'x'.repeat(33), cols: 25, rows: 22 }), false);
+  assert.equal(ed.configure({ title: 'a\nb', cols: 25, rows: 22 }), false);
+  assert.equal(ed.configure({ title: '🔑'.repeat(32), cols: 25, rows: 22 }), true);
+});
+
+test('setOption は Undo の 1 手', () => {
+  const ed = C.createEditor();
+  ed.paint('mover', 2, 2);
+  assert.equal(ed.setOption(2, 2, { dir: 1, speed: 1 }), true);
+  ed.undo();
+  assert.deepEqual(C.optionAt(ed.data, 2, 2), { dir: 0, speed: 0 });
+});
+
+test('toStage は大きさ・足場の一覧を持ち、MOVER のマスを空きにする', () => {
+  const d = C.create(12, 10);
+  C.apply(d, 'mover', 4, 5);
+  C.setOption(d, 4, 5, { dir: 1, speed: 1 });
+  C.apply(d, 'start', 0, 0);
+  C.apply(d, 'goal', 11, 0);
+  const s = C.toStage(d);
+  assert.deepEqual([s.cols, s.rows], [12, 10]);
+  assert.deepEqual(s.movers, [{ c: 4, r: 5, dir: 1, speed: 2 }]);
+  assert.equal(s.grid[5 * 12 + 4], R.EMPTY);
+  assert.equal(s.grid[11], R.GOAL);
 });

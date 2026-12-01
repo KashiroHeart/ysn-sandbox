@@ -1,19 +1,23 @@
 // #17 Randactions 2 の Custom Mode のデータ。盤面・編集の規則・Undo の履歴・コードの読み書きを持つ。
 // main.js（画面）とテストの両方で読み込む。DOM に触れないこと。core.js の後に読み込み、公開するものは self.RandactionsCustom に載せる。
 //
-// カスタムステージ d = { grid, start, goal, test }。grid は 25×22 のマスで、値は空き・四角・菱型だけ。
+// カスタムステージ d = { title, cols, rows, grid, opts, start, goal, test }。grid は cols×rows のマスで、値は GOAL 以外。
+// opts は MOVER のマス番号（r × cols + c）から { dir, speed } への Map。
 // スタート・ゴール・テスト開始位置（印）は { c, r } か null で、grid とは別に持つ。1 マスに置けるものは 1 つだけ。
 (() => {
   'use strict';
 
-  const { COLS, ROWS, EMPTY, BLOCK, DIAMOND, GOAL } = self.Randactions;
+  const { COLS, ROWS, EMPTY, BLOCK, DIAMOND, GOAL, PLATFORM, MOVER, WATER, KEY, KEYHOLE, MAX_KEYS } = self.Randactions;
 
-  const TOOLS = ['block', 'diamond', 'start', 'goal', 'test', 'erase']; // 数字キー 1〜6 の順
+  const TOOLS = ['block', 'diamond', 'platform', 'mover', 'water', 'key', 'keyhole', 'start', 'goal', 'test', 'erase'];
+  const TOOL_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'E']; // TOOLS と同じ順
   const MARKS = ['start', 'goal', 'test'];
+  const CELL_TOOLS = { block: BLOCK, diamond: DIAMOND, platform: PLATFORM, mover: MOVER, water: WATER, key: KEY, keyhole: KEYHOLE };
+  const LIMITS = { minCols: 10, maxCols: 60, minRows: 10, maxRows: 40, title: 32 };
 
   // ---------- 盤面 ----------
-  function create() {
-    return { grid: new Uint8Array(COLS * ROWS), start: null, goal: null, test: null };
+  function create(cols = COLS, rows = ROWS) {
+    return { title: '', cols, rows, grid: new Uint8Array(cols * rows), opts: new Map(), start: null, goal: null, test: null };
   }
 
   const copyMark = (m) => (m ? { c: m.c, r: m.r } : null);
@@ -21,10 +25,20 @@
   const markAt = (d, c, r) => MARKS.find((k) => d[k] && d[k].c === c && d[k].r === r) || null;
 
   function clone(d) {
-    return { grid: Uint8Array.from(d.grid), start: copyMark(d.start), goal: copyMark(d.goal), test: copyMark(d.test) };
+    const opts = new Map();
+    d.opts.forEach((o, i) => opts.set(i, { dir: o.dir, speed: o.speed }));
+    return {
+      title: d.title, cols: d.cols, rows: d.rows, grid: Uint8Array.from(d.grid), opts,
+      start: copyMark(d.start), goal: copyMark(d.goal), test: copyMark(d.test),
+    };
   }
 
   function same(a, b) {
+    if (a.title !== b.title || a.cols !== b.cols || a.rows !== b.rows || a.opts.size !== b.opts.size) return false;
+    for (const [i, o] of a.opts) {
+      const p = b.opts.get(i);
+      if (!p || p.dir !== o.dir || p.speed !== o.speed) return false;
+    }
     if (!MARKS.every((k) => sameMark(a[k], b[k]))) return false;
     for (let i = 0; i < a.grid.length; i++) if (a.grid[i] !== b.grid[i]) return false;
     return true;
@@ -32,38 +46,94 @@
 
   // ---------- 編集の規則 ----------
   // 道具 tool をマス (c, r) に使う。中身が変わったら true
-  //   block / diamond: マスを塗る。印のあるマスは飛ばす（ドラッグ中にうっかり消さないように）
+  //   block / diamond / platform / mover / water / key / keyhole: マスを塗る。印のあるマスは飛ばす（ドラッグ中にうっかり消さないように）
+  //     mover は { dir: 0, speed: 0 } の設定を持つ。MOVER を別の値で上書き・消したら設定も消える。鍵は MAX_KEYS 個まで
   //   erase: マスを空け、印があれば消す
   //   start / goal / test: 印をそのマスへ移す。そのマスの四角・菱型と、ほかの印は消える
   function apply(d, tool, c, r) {
-    if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return false;
-    const i = r * COLS + c;
+    if (c < 0 || c >= d.cols || r < 0 || r >= d.rows) return false;
+    const i = r * d.cols + c;
     const here = markAt(d, c, r);
-    if (tool === 'block' || tool === 'diamond') {
-      const v = tool === 'block' ? BLOCK : DIAMOND;
+    if (tool in CELL_TOOLS) {
+      const v = CELL_TOOLS[tool];
       if (here || d.grid[i] === v) return false;
+      if (v === KEY && d.grid.reduce((n, g) => n + (g === KEY), 0) >= MAX_KEYS) return false;
       d.grid[i] = v;
+      if (v === MOVER) d.opts.set(i, { dir: 0, speed: 0 });
+      else d.opts.delete(i);
       return true;
     }
     if (tool === 'erase') {
       if (!here && d.grid[i] === EMPTY) return false;
       if (here) d[here] = null;
       d.grid[i] = EMPTY;
+      d.opts.delete(i);
       return true;
     }
     if (!MARKS.includes(tool)) return false;
     if (here === tool) return false;
     if (here) d[here] = null;
     d.grid[i] = EMPTY;
+    d.opts.delete(i);
     d[tool] = { c, r };
     return true;
   }
 
-  // 盤面と印をすべて消す。中身が変わったら true
+  // MOVER のマスの設定。dir は 0 Left・1 Right、speed は 0 Low・1 Middle・2 High
+  function optionAt(d, c, r) {
+    const o = d.opts.get(r * d.cols + c);
+    return o ? { dir: o.dir, speed: o.speed } : null;
+  }
+
+  // 設定を変える。変わったら true
+  function setOption(d, c, r, opt) {
+    const o = d.opts.get(r * d.cols + c);
+    if (!o || (o.dir === opt.dir && o.speed === opt.speed)) return false;
+    d.opts.set(r * d.cols + c, { dir: opt.dir, speed: opt.speed });
+    return true;
+  }
+
+  // タイトルは 32 文字（コードポイント）以下で、制御文字を含まない文字列
+  function validTitle(t) {
+    return typeof t === 'string' && [...t].length <= LIMITS.title && !/\p{Cc}/u.test(t);
+  }
+
+  function validSize(cols, rows) {
+    return Number.isInteger(cols) && Number.isInteger(rows)
+      && cols >= LIMITS.minCols && cols <= LIMITS.maxCols && rows >= LIMITS.minRows && rows <= LIMITS.maxRows;
+  }
+
+  // 左下を基準に大きさを変える。旧 (c, r) は新 (c, r + rows − d.rows)。はみ出したマス・設定・印は消える。変わったら true
+  function resize(d, cols, rows) {
+    if (!validSize(cols, rows) || (cols === d.cols && rows === d.rows)) return false;
+    const grid = new Uint8Array(cols * rows);
+    const opts = new Map();
+    const dr = rows - d.rows;
+    const inside = (c, r) => c < cols && r + dr >= 0;
+    for (let r = 0; r < d.rows; r++) {
+      for (let c = 0; c < d.cols; c++) {
+        if (!inside(c, r)) continue;
+        const v = d.grid[r * d.cols + c];
+        grid[(r + dr) * cols + c] = v;
+        const o = d.opts.get(r * d.cols + c);
+        if (o) opts.set((r + dr) * cols + c, o);
+      }
+    }
+    MARKS.forEach((k) => { d[k] = d[k] && inside(d[k].c, d[k].r) ? { c: d[k].c, r: d[k].r + dr } : null; });
+    d.cols = cols;
+    d.rows = rows;
+    d.grid = grid;
+    d.opts = opts;
+    return true;
+  }
+
+  // 盤面・設定・印をすべて消す（タイトルと大きさは残す）。中身が変わったら true
   function clearAll(d) {
-    const empty = create();
+    const empty = create(d.cols, d.rows);
+    empty.title = d.title;
     if (same(d, empty)) return false;
     d.grid.fill(EMPTY);
+    d.opts.clear();
     MARKS.forEach((k) => { d[k] = null; });
     return true;
   }
@@ -109,6 +179,27 @@
         if (alone) ed.end();
         return changed;
       },
+      setOption(c, r, opt) {
+        const alone = !before;
+        if (alone) ed.begin();
+        const changed = setOption(ed.data, c, r, opt);
+        if (changed) ed.version++;
+        if (alone) ed.end();
+        return changed;
+      },
+      // タイトルと大きさを 1 手でまとめて変える。変わったら true
+      configure({ title, cols, rows }) {
+        if (!validTitle(title) || !validSize(cols, rows)) return false;
+        if (before) ed.end();
+        const snap = clone(ed.data);
+        ed.data.title = title;
+        resize(ed.data, cols, rows);
+        if (same(snap, ed.data)) return false;
+        history.push(snap);
+        if (history.length > limit) history.shift();
+        ed.version++;
+        return true;
+      },
       end() {
         const snap = before;
         before = null;
@@ -150,8 +241,15 @@
     const start = (useTest && d.test) || d.start;
     if (!start) return null;
     const grid = Uint8Array.from(d.grid);
-    if (d.goal) grid[d.goal.r * COLS + d.goal.c] = GOAL;
-    return { cols: COLS, rows: ROWS, grid, start: copyMark(start), goal: copyMark(d.goal), mode: 'custom' };
+    const movers = [];
+    for (let i = 0; i < grid.length; i++) {
+      if (grid[i] !== MOVER) continue;
+      const o = d.opts.get(i) || { dir: 0, speed: 0 };
+      movers.push({ c: i % d.cols, r: Math.floor(i / d.cols), dir: o.dir ? 1 : -1, speed: [1, 2, 4][o.speed] });
+      grid[i] = EMPTY;
+    }
+    if (d.goal) grid[d.goal.r * d.cols + d.goal.c] = GOAL;
+    return { cols: d.cols, rows: d.rows, grid, start: copyMark(start), goal: copyMark(d.goal), movers, mode: 'custom' };
   }
 
   const canPlay = (d) => !!(d.start && d.goal);
@@ -220,7 +318,7 @@
   }
 
   self.RandactionsCustom = {
-    TOOLS, create, clone, same, apply, clearAll, cellsBetween, createEditor, toStage, canPlay, canTest, checkLabel,
+    TOOLS, TOOL_KEYS, LIMITS, create, clone, same, apply, optionAt, setOption, validTitle, resize, clearAll, cellsBetween, createEditor, toStage, canPlay, canTest, checkLabel,
     encode, decode,
   };
 })();
