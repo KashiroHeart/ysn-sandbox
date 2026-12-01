@@ -26,5 +26,12 @@ test('12×10 のステージでは、10 行目の下へ落ちるとミス', () =
     'S...........', '............', '............', '............', '............',
     '............', '............', '............', '............', '............',
   ]);
-  assert.equal(stand(s, 200).r, 'miss');
+  const p = R.resetPlayer(s, {});
+  const inp = { left: false, right: false, jump: false, queue: 0 };
+  let r = null;
+  for (let i = 0; i < 200 && !r; i++) r = R.step(s, p, inp);
+  assert.equal(r, 'miss');
+  // 最初の miss は底辺が 10 行目の下端（10 * TILE）を 1px 以内で越えた位置
+  const bottom = p.y + R.HIT_BOTTOM;
+  assert.ok(bottom > 10 * R.TILE && bottom <= 10 * R.TILE + 1, `bottom=${bottom}`);
 });
