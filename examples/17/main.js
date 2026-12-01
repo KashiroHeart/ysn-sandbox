@@ -395,6 +395,7 @@
   function undo() {
     finishStroke();
     if (custom.undo()) {
+      moveView(0, 0); // 大きさの変更を戻したとき、視点をステージの中へ戻す
       edited();
       save();
     }
