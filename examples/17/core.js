@@ -15,6 +15,14 @@
   const BLOCK = 1;   // 四角（回）: 乗れる
   const DIAMOND = 2; // 菱型（◇）: 触れたらミス
   const GOAL = 3;    // ゴール（●）: 触れたらクリア
+  const PLATFORM = 4; // プラットフォーム/静止: マスの上半分（32×16）。上から乗れて、左・右・下からは通り抜ける
+  const MOVER = 5;    // プラットフォーム/移動: 盤面上は置いた位置。プレイ中は動く物体になる
+  const WATER = 6;    // 水: 通り抜ける。落下が遅くなり、ジャンプが低くなる
+  const KEY = 7;      // 鍵: 触れると消える
+  const KEYHOLE = 8;  // 鍵穴: 残っている間は壁。すべての鍵を取ると消える
+  const MAX_KEYS = 30; // 取った鍵をビットで持つので、1 ステージに置ける鍵の上限
+  const PLATFORM_H = 16;
+  const KEY_INSET = 4; // 鍵の当たり判定はマス中央の 24×24
 
   // ---------- 自機 ----------
   const TICK_MS = 1000 / 60;
@@ -50,6 +58,19 @@
     for (let i = 0; i < 60; i++) {
       const mid = (lo + hi) / 2;
       if (jumpApex(mid) <= JUMP_HEIGHT) lo = mid; else hi = mid;
+    }
+    return lo;
+  })();
+
+  // 水の中のジャンプは頂点がちょうど 32px になる初速。落下は 2px/tick で一定
+  const WATER_JUMP_HEIGHT = TILE;
+  const WATER_FALL = 2;
+  const WATER_JUMP_SPEED = (() => {
+    let lo = 0;
+    let hi = 64;
+    for (let i = 0; i < 60; i++) {
+      const mid = (lo + hi) / 2;
+      if (jumpApex(mid) <= WATER_JUMP_HEIGHT) lo = mid; else hi = mid;
     }
     return lo;
   })();
@@ -690,13 +711,82 @@
     return null;
   }
 
-  // その位置で四角ブロックか、ステージの左右・上の端にめり込むか（下の端は抜けられる）
-  // p は自機の状態（このタスクでは使わない）
+  // その位置で壁（四角ブロック・残っている鍵穴）か、ステージの左右・上の端にめり込むか（下の端は抜けられる）
   function collides(stage, p, x, y) {
     if (x + HIT_LEFT < 0 || x + HIT_RIGHT > stage.cols * TILE || y + HIT_TOP < 0) return true;
     const tri = hitbox(x, y);
-    return !!scanTiles(stage, x, y, (v, c, r) => v === BLOCK && overlaps(tri, squareAt(c, r)));
+    return !!scanTiles(stage, x, y, (v, c, r) => (v === BLOCK || (v === KEYHOLE && !p.open)) && overlaps(tri, squareAt(c, r)));
   }
+
+  // KEY のマスの番号（行優先の昇順）。取った鍵のビットはこの添字。stage.keys に覚えておく
+  function keysOf(stage) {
+    if (stage.keys) return stage.keys;
+    const keys = [];
+    const { grid } = stage;
+    for (let i = 0; i < grid.length; i++) if (grid[i] === KEY) keys.push(i);
+    stage.keys = keys;
+    return keys;
+  }
+
+  // 鍵に触れたらビットを立て、すべて取ったら鍵穴を消す
+  function takeKey(stage, p, cell) {
+    const keys = keysOf(stage);
+    p.got |= 1 << keys.indexOf(cell);
+    if (p.got === (1 << keys.length) - 1) p.open = true;
+  }
+
+  // ---------- プラットフォーム・水 ----------
+  // 足場の上面にのる判定は landTop にまとめる（Task 4 で動く足場の長方形を同じ判定に足す）。
+  // 足元が from から to へ（下向きに）動くとき、またぐ上面の y を返す。なければ -1
+  function landTop(stage, x, from, to) {
+    const left = x + HIT_LEFT;
+    const right = x + HIT_RIGHT;
+    const r = Math.floor(to / TILE);
+    const top = r * TILE;
+    if (r >= stage.rows || top < from - EPS || top >= to) return -1;
+    const c0 = Math.max(0, Math.floor(left / TILE));
+    const c1 = Math.min(stage.cols - 1, Math.floor((right - EPS) / TILE));
+    for (let c = c0; c <= c1; c++) {
+      if (stage.grid[r * stage.cols + c] === PLATFORM && right > c * TILE + EPS && left < (c + 1) * TILE - EPS) return top;
+    }
+    return -1;
+  }
+
+  // 足元が足場の上面ちょうどにあり、底辺が足場と重なっているか
+  function standsOnPlatform(stage, x, y) {
+    const feet = y + HIT_BOTTOM;
+    const r = Math.round(feet / TILE);
+    if (Math.abs(feet - r * TILE) > EPS || r >= stage.rows) return false;
+    return landTop(stage, x, feet - EPS, feet + EPS * 2) >= 0 || landTop(stage, x, feet, feet + 1e-3) >= 0;
+  }
+
+  // 接地: 壁の上、または足場の上面ちょうど
+  const supported = (stage, p, x, y) => collides(stage, p, x, y + 0.5) || standsOnPlatform(stage, x, y);
+
+  // 水に触れているか（1）、足場の 32×16 と重なっているか（2）を、ビットで返す
+  function contact(stage, x, y) {
+    const { cols, rows, grid } = stage;
+    const c0 = Math.max(0, Math.floor((x + HIT_LEFT) / TILE));
+    const c1 = Math.min(cols - 1, Math.floor((x + HIT_RIGHT) / TILE));
+    const r0 = Math.max(0, Math.floor((y + HIT_TOP) / TILE));
+    const r1 = Math.min(rows - 1, Math.floor((y + HIT_BOTTOM) / TILE));
+    let bits = 0;
+    let tri = null;
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const v = grid[r * cols + c];
+        if (v !== WATER && v !== PLATFORM) continue;
+        if (!tri) tri = hitbox(x, y);
+        const tx = c * TILE;
+        const ty = r * TILE;
+        if (v === WATER) {
+          if (overlaps(tri, [tx, ty, tx + TILE, ty, tx + TILE, ty + TILE, tx, ty + TILE])) bits |= 1;
+        } else if (overlaps(tri, [tx, ty, tx + TILE, ty, tx + TILE, ty + PLATFORM_H, tx, ty + PLATFORM_H])) bits |= 2;
+      }
+    }
+    return bits;
+  }
+  const inWater = (stage, x, y) => (contact(stage, x, y) & 1) !== 0;
 
   // その位置でミス・クリアになるか
   function touched(stage, p, x, y) {
@@ -706,20 +796,27 @@
     const miss = scanTiles(stage, x, y, (v, c, r) => {
       if (v === DIAMOND && overlaps(tri, diamondAt(c, r))) return 'miss';
       if (v === GOAL && overlaps(tri, squareAt(c, r))) clear = true;
+      else if (v === KEY && !(p.got & (1 << keysOf(stage).indexOf(r * stage.cols + c))) &&
+        overlaps(tri, [c * TILE + KEY_INSET, r * TILE + KEY_INSET, (c + 1) * TILE - KEY_INSET, r * TILE + KEY_INSET,
+          (c + 1) * TILE - KEY_INSET, (r + 1) * TILE - KEY_INSET, c * TILE + KEY_INSET, (r + 1) * TILE - KEY_INSET])) {
+        takeKey(stage, p, r * stage.cols + c);
+      }
       return null;
     });
     return miss || (clear ? 'clear' : null);
   }
 
   // ---------- 進行 ----------
-  // 自機の状態 p = { x, y, vy, grounded, jumps }、入力 input = { left, right, jump, queue }
+  // 自機の状態 p = { x, y, vy, grounded, jumps, got（取った鍵のビット）, open（鍵穴が消えたか） }、入力 input = { left, right, jump, queue }
 
   // 開始位置に置く
   function resetPlayer(stage, p) {
     p.x = stage.start.c * TILE;
     p.y = (stage.start.r + 1) * TILE - HIT_BOTTOM; // 下のマスの上面に底辺をのせる
     p.vy = 0;
-    p.grounded = collides(stage, p, p.x, p.y + 0.5);
+    p.got = 0;
+    p.open = false;
+    p.grounded = supported(stage, p, p.x, p.y);
     p.jumps = p.grounded ? 0 : 1;
     return p;
   }
@@ -748,7 +845,7 @@
       if (hit) return hit;
     }
     // 歩いて足場から外れたら自由落下。空中で跳べるのは 1 回だけ
-    if (p.grounded && !collides(stage, p, p.x, p.y + 0.5)) {
+    if (p.grounded && !supported(stage, p, p.x, p.y)) {
       p.grounded = false;
       p.jumps = Math.max(p.jumps, 1);
     }
@@ -756,7 +853,7 @@
     // ジャンプ（地上で 1 回目、空中で 2 回目）
     if (input.queue > 0) {
       if (p.jumps < MAX_JUMPS) {
-        p.vy = -JUMP_SPEED;
+        p.vy = -(inWater(stage, p.x, p.y) ? WATER_JUMP_SPEED : JUMP_SPEED);
         p.jumps++;
         p.grounded = false;
         input.queue = 0;
@@ -767,12 +864,21 @@
     // 上昇中に離したら勢いを落とす（押下時間で高さが変わる）
     if (!input.jump && p.vy < -JUMP_RELEASE_MIN) p.vy *= JUMP_RELEASE;
     p.vy = Math.min(p.vy + GRAVITY, MAX_FALL);
+    if (p.vy > 0 && inWater(stage, p.x, p.y)) p.vy = WATER_FALL;
 
     // 縦移動（1px 以下に刻んで当てる）
     const n = Math.ceil(Math.abs(p.vy));
     const dy = n ? p.vy / n : 0;
     for (let i = 0; i < n; i++) {
       const ny = p.y + dy;
+      if (dy > 0) { // 足場の上面をまたいだら、上面にのせて止める
+        const top = landTop(stage, p.x, p.y + HIT_BOTTOM, ny + HIT_BOTTOM);
+        if (top >= 0) {
+          p.y = top - HIT_BOTTOM;
+          p.vy = 0;
+          break;
+        }
+      }
       if (collides(stage, p, p.x, ny)) {
         p.y = settle(stage, p, p.x, p.y, ny);
         p.vy = 0;
@@ -785,8 +891,8 @@
     const hit = touched(stage, p, p.x, p.y);
     if (hit) return hit;
 
-    p.grounded = p.vy === 0 && collides(stage, p, p.x, p.y + 0.5);
-    if (p.grounded) p.jumps = 0;
+    p.grounded = p.vy === 0 && supported(stage, p, p.x, p.y);
+    if (p.grounded || contact(stage, p.x, p.y) || standsOnPlatform(stage, p.x, p.y)) p.jumps = 0;
     else if (p.jumps === 0) p.jumps = 1;
     return null;
   }
@@ -974,7 +1080,8 @@
   }
 
   self.Randactions = {
-    TILE, COLS, ROWS, EMPTY, BLOCK, DIAMOND, GOAL,
+    TILE, COLS, ROWS, EMPTY, BLOCK, DIAMOND, GOAL, PLATFORM, MOVER, WATER, KEY, KEYHOLE, WATER_FALL, MAX_KEYS,
+    JUMP_SPEED, WATER_JUMP_SPEED, HIT_LEFT, HIT_RIGHT, keysOf,
     TICK_MS, JUMP_BUFFER, HIT_BOTTOM, MODES, SECTIONS, sectionShape, planSections,
     makeRng, newSeed, makeBuilder, decorate, buildStage, buildExtreme, fallbackStage, generateStage, demoStage,
     collides, touched, resetPlayer, step, solve, solveCuts,
