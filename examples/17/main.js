@@ -7,7 +7,7 @@
 // カスタムステージのプレイ中は、左下のボタンか Esc で編集画面（Test play）・メニュー（メニューの Play）へ戻れる
 // （クリアもミスもできないステージを作れるので、抜け道を必ず用意する）。
 //
-// 画面は .app[data-screen] = title | play | miss | clear | menu | show-code | load-code | edit で切り替える。
+// 画面は .app[data-screen] = title | play | pause | miss | clear | menu | show-code | load-code | edit で切り替える。
 // ゲームは 60 tick/秒の固定ステップで進め、描画は requestAnimationFrame で tick の間を補間する。
 (() => {
   'use strict';
@@ -46,6 +46,9 @@
   const dialog = document.getElementById('result-dialog');
   const resultText = document.getElementById('result-text');
   const backButton = overlay.querySelector('.btn-ghost'); // 結果ダイアログの Back to title / Back to menu
+  const pauseOverlay = document.getElementById('pause');
+  const pauseDialog = document.getElementById('pause-dialog');
+  const pauseBackButton = pauseOverlay.querySelector('.btn-ghost'); // ポーズの Back to title / Back to menu
   const customButton = document.getElementById('custom-mode');
   const menuScreen = document.getElementById('menu');
   const menuStatus = document.getElementById('menu-status');
@@ -66,7 +69,7 @@
   const stageCols = document.getElementById('stage-cols');
   const stageRows = document.getElementById('stage-rows');
   const stageError = document.getElementById('stage-error');
-  const playBackButton = document.getElementById('play-back'); // プレイ中の左下。Test play は Back to editor、メニューの Play は Back to menu
+  const playBackButton = document.getElementById('play-back'); // プレイ中の左下。Test play は Back to editor、それ以外は Pause (Esc)
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   let screen = 'title';
@@ -88,8 +91,15 @@
       closeStage();
     }
     hud.hidden = next !== 'play';
-    playBackButton.hidden = !(next === 'play' && (playFrom === 'test' || playFrom === 'custom'));
-    playBackButton.textContent = playFrom === 'test' ? 'Back to editor' : 'Back to menu';
+    playBackButton.hidden = next !== 'play';
+    playBackButton.textContent = playFrom === 'test' ? 'Back to editor' : 'Pause (Esc)';
+    pauseOverlay.hidden = next !== 'pause';
+    if (next === 'pause') {
+      const toMenu = playFrom === 'custom';
+      pauseBackButton.dataset.action = toMenu ? 'menu' : 'title';
+      pauseBackButton.textContent = toMenu ? 'Back to menu' : 'Back to title';
+      pauseDialog.focus({ preventScroll: true }); // 結果ダイアログと同じく、ダイアログ自体にフォーカスする
+    }
     const result = next === 'miss' || next === 'clear';
     overlay.hidden = !result;
     overlay.toggleAttribute('data-flash', result && playFrom === 'test'); // Test play はボタンなしで出してすぐ戻る
@@ -216,6 +226,29 @@
     if (!button) return;
     const action = button.dataset.action;
     if (action === 'replay') play(stage, playFrom); // 同じステージを初期状態から
+    else if (action === 'menu') openMenu();
+    else backToTitle(startButtons.find((b) => b.dataset.mode === stage.mode) || startButtons[0]);
+  });
+
+  // ポーズ。tick は止まり、描画は最後の姿のまま。Resume では押していたキーを離すまで無視する
+  function pauseGame() {
+    if (screen === 'play' && playFrom !== 'test') show('pause');
+  }
+
+  function resumeGame() {
+    if (screen !== 'pause') return;
+    input.left = input.right = input.jump = false;
+    input.queue = 0;
+    stale = new Set(down);
+    acc = 0;
+    show('play');
+  }
+
+  pauseOverlay.addEventListener('click', (e) => {
+    const button = e.target.closest('button[data-action]');
+    if (!button) return;
+    const action = button.dataset.action;
+    if (action === 'resume') resumeGame();
     else if (action === 'menu') openMenu();
     else backToTitle(startButtons.find((b) => b.dataset.mode === stage.mode) || startButtons[0]);
   });
@@ -632,7 +665,7 @@
   }
 
   playBackButton.addEventListener('click', () => {
-    if (playFrom === 'test') backToEditor(); else openMenu();
+    if (playFrom === 'test') backToEditor(); else pauseGame();
   });
 
   editUi.addEventListener('click', (e) => {
@@ -685,10 +718,15 @@
       backToEditor();
       return;
     }
-    if (e.code === 'Escape' && playFrom === 'custom' && screen === 'play') {
-      openMenu();
+    if (e.code === 'Escape' && screen === 'play') {
+      if (!e.repeat) pauseGame();
       return;
     }
+    if (e.code === 'Escape' && screen === 'pause') {
+      if (!e.repeat) resumeGame();
+      return;
+    }
+    if (stale.has(e.code) && screen === 'play') return; // Resume のとき押しっぱなしだったキー
     if (screen === 'edit') {
       if (stale.has(e.code)) return;
       if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) {
@@ -1073,7 +1111,7 @@
         }
       }
     }
-    render(now, screen === 'play' ? acc / TICK_MS : 1);
+    render(now, screen === 'play' || screen === 'pause' ? acc / TICK_MS : 1);
   }
   requestAnimationFrame(frame);
 })();

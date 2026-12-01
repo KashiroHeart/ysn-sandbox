@@ -14,12 +14,12 @@
 <body>
 <!--
   画面は .app[data-screen] で切り替える（main.js）。
-    title = タイトル（背景でランダムなステージを流す）、play = プレイ中、miss / clear = 結果ダイアログ、
+    title = タイトル（背景でランダムなステージを流す）、play = プレイ中、pause = ポーズ、miss / clear = 結果ダイアログ、
     menu = Custom Mode のメニュー、show-code / load-code = コードの表示・読み込み、edit = 編集画面
   タイトルの Easy / Hard / Extreme（data-mode）で難易度を選ぶ。ステージは worker.js が先回りして作る（Extreme は別の Worker）。
   Custom Mode はロード中のステージを custom.js の形で持ち、localStorage に保存する。
   編集画面の Test play はテスト開始位置（無ければスタート）から始まり、ミス・クリアで 1 秒後に編集画面へ戻る。
-  カスタムステージのプレイ中は、左下のボタン（#play-back）か Esc で編集画面（Test play）・メニュー（メニューの Play）へ戻れる。
+  プレイ中の Esc と左下のボタン（#play-back）は、難易度・メニューの Play ではポーズ（#pause）を開き、Test play では編集画面へ戻る。
   ステージは canvas に描く。画面内の文言はすべて英語にする。
 -->
 <div class="app" data-screen="title">
@@ -147,6 +147,16 @@
     <button type="button" class="btn btn-outline btn-small btn-back" id="play-back" hidden>Back to editor</button>
     <span><span class="key">A</span><span class="key">D</span>Move</span>
     <span><span class="key key-wide">Space</span>Jump</span>
+  </div>
+
+  <div class="overlay" id="pause" hidden>
+    <div class="dialog" id="pause-dialog" role="dialog" aria-modal="true" aria-labelledby="pause-text" tabindex="-1">
+      <p class="dialog-text" id="pause-text">Paused</p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-primary" data-action="resume">Resume</button>
+        <button type="button" class="btn btn-ghost" data-action="title">Back to title</button>
+      </div>
+    </div>
   </div>
 
   <div class="overlay" id="result" hidden>
