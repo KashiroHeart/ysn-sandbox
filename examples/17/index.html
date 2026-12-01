@@ -1,24 +1,182 @@
 <!doctype html>
-<html lang="ja" data-theme="light">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- 枠だけ先行作成した仮ページ。正式なコンテンツを入れたら robots の meta を消す。 -->
-<meta name="robots" content="noindex, nofollow">
-<title>#17 (予約済み) | sandbox</title>
+<title>#17 Randactions 2 | sandbox</title>
 <link rel="stylesheet" href="/assets/examples-header.css">
 <script src="/assets/examples-header.js" defer></script>
-<style>
-  body { margin: 0; padding: 40px 16px; background: #f7f7f8; color: #17181c;
-         font: 15px/1.8 Inter, "Noto Sans JP", system-ui, sans-serif; }
-  main { max-width: 36em; margin: 0 auto; }
-  a { color: #4f46e5; }
-</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/examples/17/main.css">
 </head>
 <body>
-<main>
-  <p>このページには、今後コンテンツを登録する予定です。</p>
-  <p><a href="/">トップページ</a></p>
-</main>
+<!--
+  画面は .app[data-screen] で切り替える（main.js）。
+    title = タイトル（背景でランダムなステージを流す）、play = プレイ中、pause = ポーズ、miss / clear = 結果ダイアログ、
+    menu = Custom Mode のメニュー、show-code / load-code = コードの表示・読み込み、edit = 編集画面
+  タイトルの Easy / Hard / Extreme（data-mode）で難易度を選ぶ。ステージは worker.js が先回りして作る（Extreme は別の Worker）。
+  Custom Mode はロード中のステージを custom.js の形で持ち、localStorage に保存する。
+  編集画面の Test play はテスト開始位置（無ければスタート）から始まり、ミス・クリアで 1 秒後に編集画面へ戻る。
+  プレイ中の Esc と左下のボタン（#play-back）は、難易度・メニューの Play ではポーズ（#pause）を開き、Test play では編集画面へ戻る。
+  ブロックは空・四角・菱型・ゴール・プラットフォーム（静止・移動）・水・鍵・鍵穴。コードは RA2.（#16 の RA1. も読める）。Save image は PNG を保存する。
+  ステージは canvas に描く。画面内の文言はすべて英語にする。
+-->
+<div class="app" data-screen="title">
+  <canvas class="field" id="field" tabindex="-1" aria-label="Stage"></canvas>
+
+  <section class="title-screen" id="title" aria-labelledby="game-title">
+    <div class="glyphs" aria-hidden="true">
+      <svg viewBox="0 0 32 32"><path class="g-player" d="M16 1 31 31H1z"/></svg>
+      <svg viewBox="0 0 32 32"><rect class="g-block" x="1" y="1" width="30" height="30"/><rect class="g-block-in" x="10" y="10" width="12" height="12"/></svg>
+      <svg viewBox="0 0 32 32"><path class="g-diamond" d="M16 1.5 30.5 16 16 30.5 1.5 16z"/></svg>
+      <svg viewBox="0 0 32 32"><circle class="g-goal" cx="16" cy="16" r="16"/></svg>
+    </div>
+    <h1 class="game-title" id="game-title">Randactions 2</h1>
+    <p class="tagline">A new random stage every run.</p>
+    <div class="start-buttons" role="group" aria-label="Start game">
+      <button type="button" class="btn btn-primary btn-start" data-mode="easy">Easy</button>
+      <button type="button" class="btn btn-primary btn-start" data-mode="hard">Hard</button>
+      <button type="button" class="btn btn-primary btn-start" data-mode="extreme">Extreme</button>
+    </div>
+    <button type="button" class="btn btn-outline btn-custom" id="custom-mode">Custom Mode</button>
+    <ul class="legend">
+      <li><span class="key">A</span><span class="key">D</span><span>Move</span></li>
+      <li><span class="key key-wide">Space</span><span>Jump</span></li>
+      <li><svg class="mini" viewBox="0 0 32 32" aria-hidden="true"><circle class="g-goal" cx="16" cy="16" r="16"/></svg><span>Goal</span></li>
+      <li><svg class="mini" viewBox="0 0 32 32" aria-hidden="true"><path class="g-diamond" d="M16 1.5 30.5 16 16 30.5 1.5 16z"/></svg><span>Miss on touch</span></li>
+    </ul>
+    <p class="legend-note">Hold Space to jump higher. Press it again in midair for a double jump.</p>
+    <p class="touch-note">A keyboard is required to play.</p>
+  </section>
+
+  <section class="menu-screen" id="menu" aria-labelledby="menu-title" hidden>
+    <h2 class="screen-title" id="menu-title">Custom Mode</h2>
+    <p class="menu-stage-title" id="menu-stage-title" hidden></p>
+    <p class="menu-status" id="menu-status"></p>
+    <div class="menu-buttons">
+      <button type="button" class="btn btn-primary" data-menu="play">Play</button>
+      <button type="button" class="btn btn-primary" data-menu="edit">Create new</button>
+      <button type="button" class="btn btn-outline" data-menu="show">Show code</button>
+      <button type="button" class="btn btn-outline" data-menu="load">Load code</button>
+      <button type="button" class="btn btn-outline" data-menu="image">Save image</button>
+      <button type="button" class="btn btn-outline" data-menu="title">Back to title</button>
+    </div>
+  </section>
+
+  <section class="menu-screen" id="show-code" aria-labelledby="show-title" hidden>
+    <h2 class="screen-title" id="show-title">Stage code</h2>
+    <textarea class="code-box" id="code-out" rows="4" readonly spellcheck="false" aria-labelledby="show-title"></textarea>
+    <p class="code-note" id="copy-note" aria-live="polite"></p>
+    <div class="code-actions">
+      <button type="button" class="btn btn-primary" data-code="copy">Copy</button>
+      <button type="button" class="btn btn-outline" data-code="back">Back to menu</button>
+    </div>
+  </section>
+
+  <section class="menu-screen" id="load-code" aria-labelledby="load-title" hidden>
+    <h2 class="screen-title" id="load-title">Load code</h2>
+    <p class="code-note">Loading replaces the current stage.</p>
+    <textarea class="code-box" id="code-in" rows="4" spellcheck="false" placeholder="Paste a stage code" aria-labelledby="load-title"></textarea>
+    <p class="code-error" id="load-error" role="alert"></p>
+    <div class="code-actions">
+      <button type="button" class="btn btn-primary" data-code="load">Load</button>
+      <button type="button" class="btn btn-outline" data-code="back">Back to menu</button>
+    </div>
+  </section>
+
+  <div class="edit-ui" id="editor" hidden>
+    <div class="edit-tools" role="toolbar" aria-label="Tools">
+      <button type="button" class="tool" data-tool="block" title="Block" aria-label="Block (1)" aria-pressed="true"><svg viewBox="0 0 32 32" aria-hidden="true"><rect class="g-block" x="1" y="1" width="30" height="30"/><rect class="g-block-in" x="10" y="10" width="12" height="12"/></svg><span class="tool-key" aria-hidden="true">1</span></button>
+      <button type="button" class="tool" data-tool="diamond" title="Diamond" aria-label="Diamond (2)" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true"><path class="g-diamond" d="M16 1.5 30.5 16 16 30.5 1.5 16z"/></svg><span class="tool-key" aria-hidden="true">2</span></button>
+      <button type="button" class="tool" data-tool="platform" title="Platform" aria-label="Platform (3)" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true"><g transform="translate(0 8)"><rect class="g-plat-fill" x="2" y="6" width="28" height="4"/><path class="g-plat" d="M0 1H32M0 5H32M0 11H32M0 15H32M1 1V15M31 1V15"/></g></svg><span class="tool-key" aria-hidden="true">3</span></button>
+      <button type="button" class="tool" data-tool="mover" title="Moving platform" aria-label="Moving platform (4)" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true"><rect class="g-plat-fill" x="2" y="6" width="28" height="4"/><path class="g-plat" d="M0 1H32M0 5H32M0 11H32M0 15H32M1 1V15M31 1V15"/><path class="g-plat" d="M13 20l6 4-6 4"/></svg><span class="tool-key" aria-hidden="true">4</span></button>
+      <button type="button" class="tool" data-tool="water" title="Water" aria-label="Water (5)" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true"><rect class="g-water" x="1" y="1" width="30" height="30"/><path class="g-water-line" d="M5 12q2.75-3 5.5 0t5.5 0 5.5 0 5.5 0M5 21q2.75-3 5.5 0t5.5 0 5.5 0 5.5 0"/></svg><span class="tool-key" aria-hidden="true">5</span></button>
+      <button type="button" class="tool" data-tool="key" title="Key" aria-label="Key (6)" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true"><path class="g-key" d="M16 4a5 5 0 1 0 0 10a5 5 0 1 0 0-10M16 14v13M16 22h5M16 27h4"/></svg><span class="tool-key" aria-hidden="true">6</span></button>
+      <button type="button" class="tool" data-tool="keyhole" title="Keyhole" aria-label="Keyhole (7)" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true"><rect class="g-keyhole-bg" x="1" y="1" width="30" height="30"/><circle class="g-keyhole" cx="16" cy="12.5" r="4.5"/><path class="g-keyhole" d="M14 15.5h4l3 8.5H11z"/></svg><span class="tool-key" aria-hidden="true">7</span></button>
+      <button type="button" class="tool" data-tool="start" title="Start" aria-label="Start (8)" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true"><path class="g-player" d="M16 1 31 31H1z"/></svg><span class="tool-key" aria-hidden="true">8</span></button>
+      <button type="button" class="tool" data-tool="goal" title="Goal" aria-label="Goal (9)" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true"><circle class="g-goal" cx="16" cy="16" r="16"/></svg><span class="tool-key" aria-hidden="true">9</span></button>
+      <button type="button" class="tool" data-tool="test" title="Test start" aria-label="Test start (0)" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true"><path class="g-test" d="M16 3.5 29.5 30h-27z"/></svg><span class="tool-key" aria-hidden="true">0</span></button>
+      <button type="button" class="tool" data-tool="erase" title="Eraser" aria-label="Eraser (E)" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true"><path class="g-erase" d="M4 21 17 8l9 9-9 9H9z"/><path class="g-erase" d="m10.5 14.5 9 9"/><path class="g-erase" d="M18 26h10"/></svg><span class="tool-key" aria-hidden="true">E</span></button>
+      <span class="edit-hint">WASD Scroll · Right-click Settings</span>
+    </div>
+    <div class="edit-bar">
+      <button type="button" class="btn btn-outline btn-small" data-edit="undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button type="button" class="btn btn-outline btn-small" data-edit="clear">Clear</button>
+      <button type="button" class="btn btn-outline btn-small" data-edit="stage">Stage</button>
+      <button type="button" class="btn btn-outline btn-small" data-edit="check">Check</button>
+      <span class="check-result" id="check-result" aria-live="polite"></span>
+      <button type="button" class="btn btn-primary btn-small" data-edit="test" title="Test play (Enter)">Test play</button>
+      <button type="button" class="btn btn-outline btn-small" data-edit="menu">Back to menu</button>
+    </div>
+  </div>
+
+  <div class="mover-panel" id="mover-panel" role="dialog" aria-label="Moving platform settings" hidden>
+    <div class="mp-row">
+      <span class="mp-label">Direction</span>
+      <div class="mp-group" role="group" aria-label="Direction">
+        <button type="button" class="mp-btn" data-dir="0" aria-pressed="false">Left</button>
+        <button type="button" class="mp-btn" data-dir="1" aria-pressed="false">Right</button>
+      </div>
+    </div>
+    <div class="mp-row">
+      <span class="mp-label">Speed</span>
+      <div class="mp-group" role="group" aria-label="Speed">
+        <button type="button" class="mp-btn" data-speed="0" aria-pressed="false">Low</button>
+        <button type="button" class="mp-btn" data-speed="1" aria-pressed="false">Middle</button>
+        <button type="button" class="mp-btn" data-speed="2" aria-pressed="false">High</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="stage-overlay" hidden>
+    <form class="dialog dialog-form" id="stage-dialog" role="dialog" aria-modal="true" aria-labelledby="stage-heading" novalidate>
+      <h2 class="form-heading" id="stage-heading">Stage</h2>
+      <label class="form-row"><span>Title</span><input type="text" id="stage-title" autocomplete="off" spellcheck="false"></label>
+      <label class="form-row"><span>Width</span><input type="number" id="stage-cols" step="1" inputmode="numeric"></label>
+      <label class="form-row"><span>Height</span><input type="number" id="stage-rows" step="1" inputmode="numeric"></label>
+      <p class="form-error" id="stage-error" role="alert"></p>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">Apply</button>
+        <button type="button" class="btn btn-ghost" data-stage="cancel">Cancel</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="hud" id="hud" hidden>
+    <button type="button" class="btn btn-outline btn-small btn-back" id="play-back" hidden>Back to editor</button>
+    <span><span class="key">A</span><span class="key">D</span>Move</span>
+    <span><span class="key key-wide">Space</span>Jump</span>
+  </div>
+
+  <div class="overlay" id="pause" hidden>
+    <div class="dialog" id="pause-dialog" role="dialog" aria-modal="true" aria-labelledby="pause-text" tabindex="-1">
+      <p class="dialog-text" id="pause-text">Paused</p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-primary" data-action="resume">Resume</button>
+        <button type="button" class="btn btn-ghost" data-action="title">Back to title</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="result" hidden>
+    <div class="dialog" id="result-dialog" role="dialog" aria-modal="true" aria-labelledby="result-text" tabindex="-1">
+      <p class="dialog-text" id="result-text"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-primary" data-action="replay">Replay</button>
+        <button type="button" class="btn btn-ghost" data-action="title">Back to title</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<noscript>
+  <p class="noscript">JavaScript is required to play this game.</p>
+</noscript>
+
+<script src="/examples/17/core.js"></script>
+<script src="/examples/17/custom.js"></script>
+<script src="/examples/17/main.js"></script>
 </body>
 </html>
