@@ -13,7 +13,7 @@
   --dialog-ink: #ffe6e8;
   --miss: #ff6a8d;         /* 「Miss!」は淡い赤の文字 */
   --clear: #2b9af3;        /* 「Stage Clear!」はゴールと同じ空色の文字 */
-  --panel: rgba(247, 249, 252, .86); /* 編集画面に浮かせるバー */
+  --panel: rgba(252, 247, 248, .86); /* 編集画面に浮かせるバー */
   --panel-line: rgba(214, 37, 60, .2);
   --error: #c2334d;
 
@@ -213,9 +213,18 @@ body {
   line-height: 1;
   letter-spacing: -.01em;
 }
+.menu-stage-title {
+  max-width: min(560px, 100%);
+  margin: 12px 0 0;
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
 .menu-status {
   min-height: 1.5em;
-  margin: 12px 0 22px;
+  margin: 6px 0 22px;
   color: var(--muted);
   font-size: 14px;
 }
@@ -329,6 +338,46 @@ body {
   text-align: left;
 }
 
+.g-plat { fill: none; stroke: var(--platform); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.g-plat-fill { fill: var(--platform); opacity: .28; }
+.g-water { fill: var(--water); stroke: var(--goal); stroke-width: 1.5; }
+.g-water-line { fill: none; stroke: var(--goal); stroke-width: 2; stroke-linecap: round; }
+.g-key { fill: none; stroke: var(--key); stroke-width: 3; stroke-linecap: round; }
+.g-keyhole-bg { fill: rgba(31, 157, 107, .18); stroke: var(--keyhole); stroke-width: 2; }
+.g-keyhole { fill: var(--keyhole); }
+
+/* 移動プラットフォームの設定パネル。#16 の編集バーと同じ浮かせ方 */
+.mover-panel {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--panel-line);
+  border-radius: 14px;
+  background: var(--panel);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(79, 19, 24, .12);
+  animation: fade .15s ease-out;
+}
+.mp-row { display: flex; align-items: center; gap: 10px; }
+.mp-label { width: 5.2em; color: var(--muted); font-size: 13px; }
+.mp-group { display: flex; gap: 4px; }
+.mp-btn {
+  height: 32px;
+  padding: 0 12px;
+  border: 1.5px solid var(--key-line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .6);
+  color: var(--main);
+  font: 600 14px/1 var(--font);
+  cursor: pointer;
+}
+.mp-btn:hover { background: #fbeef0; }
+.mp-btn[aria-pressed="true"] { border-color: var(--main); background: var(--block-fill); color: var(--main-press); }
+.mp-btn:focus-visible { outline: 3px solid var(--miss); outline-offset: 2px; }
+
 /* ---------- プレイ中 ---------- */
 .hud {
   position: absolute;
@@ -393,6 +442,33 @@ body {
   transform: translateY(-50%);
 }
 .dialog-actions .btn { padding: 0 12px; }
+/* Stage ダイアログ（結果ダイアログと同じ色・角）。中身に合わせて高さが決まる */
+.dialog-form {
+  display: grid;
+  gap: 12px;
+  height: auto;
+  width: min(380px, 100%);
+  padding: 24px 28px 28px;
+}
+.form-heading { margin: 0 0 4px; font-size: 28px; font-weight: 700; line-height: 1; text-align: center; }
+.form-row { display: grid; grid-template-columns: 4.5em 1fr; align-items: center; gap: 10px; font-size: 15px; }
+.form-row input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1.5px solid var(--dialog-line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .08);
+  color: var(--dialog-ink);
+  font: 500 16px/1 var(--font);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.form-row input:focus { outline: none; border-color: var(--miss); }
+.form-error { min-height: 2.7em; margin: 0; color: var(--miss); font-size: 13px; line-height: 1.35; }
+.form-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.form-actions .btn { padding: 0 12px; }
+
 /* Test play のミス・クリアは、ボタンなしで少しだけ出して編集画面へ戻る */
 .overlay[data-flash] .dialog { height: 200px; }
 .overlay[data-flash] .dialog-text { top: 50%; }

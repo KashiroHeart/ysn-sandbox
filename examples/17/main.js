@@ -49,6 +49,7 @@
   const customButton = document.getElementById('custom-mode');
   const menuScreen = document.getElementById('menu');
   const menuStatus = document.getElementById('menu-status');
+  const menuStageTitle = document.getElementById('menu-stage-title');
   const menuButtons = Object.fromEntries([...menuScreen.querySelectorAll('button[data-menu]')].map((b) => [b.dataset.menu, b]));
   const showScreen = document.getElementById('show-code');
   const codeOut = document.getElementById('code-out');
@@ -58,6 +59,13 @@
   const codeIn = document.getElementById('code-in');
   const loadError = document.getElementById('load-error');
   const editUi = document.getElementById('editor');
+  const moverPanel = document.getElementById('mover-panel');
+  const stageOverlay = document.getElementById('stage-overlay');
+  const stageForm = document.getElementById('stage-dialog');
+  const stageTitle = document.getElementById('stage-title');
+  const stageCols = document.getElementById('stage-cols');
+  const stageRows = document.getElementById('stage-rows');
+  const stageError = document.getElementById('stage-error');
   const playBackButton = document.getElementById('play-back'); // プレイ中の左下。Test play は Back to editor、メニューの Play は Back to menu
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -75,6 +83,10 @@
     showScreen.hidden = next !== 'show-code';
     loadScreen.hidden = next !== 'load-code';
     editUi.hidden = next !== 'edit';
+    if (next !== 'edit') {
+      closePanel();
+      closeStage();
+    }
     hud.hidden = next !== 'play';
     playBackButton.hidden = !(next === 'play' && (playFrom === 'test' || playFrom === 'custom'));
     playBackButton.textContent = playFrom === 'test' ? 'Back to editor' : 'Back to menu';
@@ -183,12 +195,14 @@
     if (waitingFor) return;
     const s = ready[mode];
     if (s) {
+      wantMenu = false;
       ready[mode] = null;
       play(s);
       prepare(mode);
       return;
     }
     waitingFor = mode;
+    wantMenu = false;
     updateButtons();
     if (workers[GROUP[mode]]) prepare(mode); else generateHere(mode);
   }
@@ -210,16 +224,28 @@
   // ロード中のステージは custom（custom.js の Editor。無ければ null）が持つ。変わるたびにコードにして localStorage に保存する
   const STORE_KEY = 'randactions2-custom';
   let custom = null;
-  // 読み込みは非同期（Task 9 で保存の順序・読み込み前の操作を整える）
-  try {
-    Custom.decode(localStorage.getItem(STORE_KEY)).then((d) => {
+  // 読み込みは非同期。終わるまで Custom Mode のメニューは開かず、押されていたら終わってから開く
+  let loaded = false;
+  let wantMenu = false;
+  (async () => {
+    try {
+      const d = await Custom.decode(localStorage.getItem(STORE_KEY));
       if (d && !custom) custom = Custom.createEditor(d);
-    });
-  } catch { /* localStorage が使えなければ、ページを閉じると消える */ }
+    } catch { /* localStorage が使えなければ、ページを閉じると消える */ }
+    loaded = true;
+    if (wantMenu && screen === 'title') openMenu();
+    wantMenu = false;
+  })();
 
+  // 書いている途中で次の save が来たら、番号の古いほうは捨てる（最後のものが残る）
+  let saveSeq = 0;
   async function save() {
     if (!custom) return;
-    try { localStorage.setItem(STORE_KEY, await Custom.encode(custom.data)); } catch { /* 同上 */ }
+    const n = ++saveSeq;
+    try {
+      const code = await Custom.encode(custom.data);
+      if (n === saveSeq) localStorage.setItem(STORE_KEY, code);
+    } catch { /* 同上。encode の失敗も黙って捨てる */ }
   }
 
   function openMenu() {
@@ -227,6 +253,9 @@
     menuButtons.edit.textContent = custom ? 'Edit' : 'Create new';
     menuButtons.play.disabled = !playable;
     menuButtons.show.disabled = !custom;
+    menuButtons.image.disabled = !custom; // Save image は Show code と同じ条件（動作は後で）
+    menuStageTitle.hidden = !custom;
+    menuStageTitle.textContent = custom ? custom.data.title || '(Untitled)' : '';
     menuStatus.textContent = !custom ? 'No stage loaded.' : playable ? '' : 'Place a start and a goal to play.';
     show('menu');
     Object.values(menuButtons).find((b) => !b.disabled).focus({ preventScroll: true });
@@ -244,7 +273,9 @@
   }
 
   async function openShowCode() {
-    codeOut.value = await Custom.encode(custom.data);
+    let code;
+    try { code = await Custom.encode(custom.data); } catch { return; }
+    codeOut.value = code;
     copyNote.textContent = '';
     copyButton.textContent = 'Copy';
     show('show-code');
@@ -278,7 +309,8 @@
 
   // 読めたらロード中のステージを置き換え（Undo の履歴も消える）、メニューへ戻る。確認は出さない
   async function loadCode() {
-    const d = await Custom.decode(codeIn.value);
+    let d = null;
+    try { d = await Custom.decode(codeIn.value); } catch { /* 読めなかった扱い */ }
     if (!d) {
       loadError.textContent = "This code can't be read.";
       return;
@@ -289,7 +321,9 @@
     openMenu();
   }
 
-  customButton.addEventListener('click', openMenu);
+  customButton.addEventListener('click', () => {
+    if (loaded) openMenu(); else wantMenu = true;
+  });
   menuScreen.addEventListener('click', (e) => {
     const button = e.target.closest('button[data-menu]');
     if (!button) return;
@@ -297,8 +331,9 @@
     if (action === 'play') play(Custom.toStage(custom.data), 'custom');
     else if (action === 'edit') openEditor();
     else if (action === 'show') openShowCode();
+    else if (action === 'image') { /* Task 11 で足す */ }
     else if (action === 'load') openLoadCode();
-    else backToTitle(customButton);
+    else if (action === 'title') backToTitle(customButton);
   });
   [showScreen, loadScreen].forEach((el) => el.addEventListener('click', (e) => {
     const button = e.target.closest('button[data-code]');
@@ -311,7 +346,7 @@
 
   // ---------- 編集画面 ----------
   // 倍率はプレイ中と同じ。視点 cam（画面の中央に映すステージ上の点、px）を WASD で 1 マスずつ動かす。
-  // 左ボタンは選んでいる道具、右ボタンは消しゴム。押してから離すまでを Undo の 1 手にする（custom.begin〜end）
+  // 左ボタンは選んでいる道具、右ボタンは移動プラットフォームの設定パネル。押してから離すまでを Undo の 1 手にする（custom.begin〜end）
   const cam = { x: 0, y: 0 }; // openEditor がステージの中央に置く
   const toolButtons = [...editUi.querySelectorAll('button[data-tool]')];
   const checkButton = editUi.querySelector('[data-edit="check"]');
@@ -321,6 +356,9 @@
   let tool = 'block';
   let stroke = null;  // ドラッグ中: { id（pointerId）, tool, c, r（最後に塗ったマス） }
   let pointer = null; // キャンバスの上のカーソルの位置 { x, y }（枠を描くマスを求める）
+
+  const TOOL_OF_KEY = { Digit0: 'test', Numpad0: 'test', KeyE: 'erase' };
+  Custom.TOOL_KEYS.forEach((k, i) => { if (/^[1-9]$/.test(k)) TOOL_OF_KEY['Digit' + k] = TOOL_OF_KEY['Numpad' + k] = Custom.TOOLS[i]; });
 
   function moveView(dc, dr) {
     cam.x = Math.min(custom.data.cols * TILE, Math.max(0, cam.x + dc * TILE));
@@ -372,10 +410,14 @@
 
   canvas.addEventListener('pointerdown', (e) => {
     if (screen !== 'edit' || stroke) return;
-    const t = e.button === 0 ? tool : e.button === 2 ? 'erase' : null;
-    if (!t) return;
+    if (e.button !== 0 && e.button !== 2) return;
     canvas.focus({ preventScroll: true });
     const { c, r } = cellAt(e.clientX, e.clientY);
+    if (e.button === 2) {
+      openPanel(c, r);
+      return;
+    }
+    const t = tool;
     custom.begin();
     paintAt(t, c, r);
     if (MARK_TOOLS.includes(t)) {
@@ -402,6 +444,115 @@
   });
   canvas.addEventListener('pointerleave', () => { pointer = null; });
   canvas.addEventListener('contextmenu', (e) => { if (screen === 'edit') e.preventDefault(); });
+
+  // --- 移動プラットフォームの設定パネル ---
+  // 右クリックしたマスの右横（はみ出すなら左横）に出す。外を押すか Esc で閉じる。出ている間は編集のキーを受けない
+  let panelCell = null; // { c, r }
+
+  function showPanelState() {
+    const o = Custom.optionAt(custom.data, panelCell.c, panelCell.r);
+    moverPanel.querySelectorAll('[data-dir]').forEach((b) => b.setAttribute('aria-pressed', o && +b.dataset.dir === o.dir ? 'true' : 'false'));
+    moverPanel.querySelectorAll('[data-speed]').forEach((b) => b.setAttribute('aria-pressed', o && +b.dataset.speed === o.speed ? 'true' : 'false'));
+  }
+
+  function openPanel(c, r) {
+    const { cols, rows } = custom.data;
+    if (c < 0 || c >= cols || r < 0 || r >= rows || !Custom.optionAt(custom.data, c, r)) return;
+    panelCell = { c, r };
+    custom.begin(); // パネルを開いてから閉じるまでの変更を Undo の 1 手にする
+    showPanelState();
+    moverPanel.hidden = false;
+    const [ox, oy] = viewOffset(cam.x, cam.y);
+    const w = moverPanel.offsetWidth;
+    const h = moverPanel.offsetHeight;
+    let x = ox + (c + 1) * TILE + 8;
+    if (x + w > window.innerWidth - 8) x = ox + c * TILE - 8 - w;
+    const y = Math.max(8, Math.min(window.innerHeight - h - 8, oy + r * TILE + TILE / 2 - h / 2));
+    moverPanel.style.left = Math.max(8, x) + 'px';
+    moverPanel.style.top = y + 'px';
+  }
+
+  function closePanel() {
+    if (!panelCell) return;
+    panelCell = null;
+    moverPanel.hidden = true;
+    if (custom.end()) save();
+  }
+
+  moverPanel.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || !panelCell) return;
+    const o = Custom.optionAt(custom.data, panelCell.c, panelCell.r);
+    if (!o) return;
+    if (b.dataset.dir !== undefined) o.dir = +b.dataset.dir;
+    else o.speed = +b.dataset.speed;
+    if (custom.setOption(panelCell.c, panelCell.r, o)) {
+      edited();
+      save();
+    }
+    showPanelState();
+  });
+  // パネルの外を押したら閉じ、そのクリックでは塗らない（キャンバスへ渡さない）
+  window.addEventListener('pointerdown', (e) => {
+    if (!panelCell || moverPanel.contains(e.target)) return;
+    e.stopPropagation();
+    e.preventDefault();
+    closePanel();
+  }, true);
+  window.addEventListener('resize', closePanel);
+
+  // --- Stage ダイアログ ---
+  // タイトルと大きさ。範囲外は閉じずに案内を出す。ダイアログ中は編集のキーを受けない
+  const STAGE_HELP = 'Width 10–60, height 10–40, title up to 32 characters.';
+
+  function openStage() {
+    finishStroke();
+    const L = Custom.LIMITS;
+    stageCols.min = L.minCols;
+    stageCols.max = L.maxCols;
+    stageRows.min = L.minRows;
+    stageRows.max = L.maxRows;
+    stageTitle.value = custom.data.title;
+    stageCols.value = custom.data.cols;
+    stageRows.value = custom.data.rows;
+    stageError.textContent = '';
+    stageOverlay.hidden = false;
+    stageTitle.focus({ preventScroll: true });
+    stageTitle.select();
+  }
+
+  function closeStage() {
+    if (stageOverlay.hidden) return;
+    stageOverlay.hidden = true;
+    if (screen === 'edit') canvas.focus({ preventScroll: true });
+  }
+
+  function applyStage() {
+    const L = Custom.LIMITS;
+    const title = stageTitle.value;
+    const cols = stageCols.valueAsNumber;
+    const rows = stageRows.valueAsNumber;
+    const ok = Custom.validTitle(title)
+      && Number.isInteger(cols) && cols >= L.minCols && cols <= L.maxCols
+      && Number.isInteger(rows) && rows >= L.minRows && rows <= L.maxRows;
+    if (!ok) {
+      stageError.textContent = STAGE_HELP;
+      return;
+    }
+    // 変わらなければ configure は false を返すが、入力は正しいので閉じる
+    if (custom.configure({ title, cols, rows })) {
+      moveView(0, 0); // 小さくしたときに視点がステージの外へ出ないように
+      edited();
+      save();
+    }
+    closeStage();
+  }
+
+  stageForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    applyStage();
+  });
+  stageForm.querySelector('[data-stage="cancel"]').addEventListener('click', closeStage);
 
   // --- Check（到達判定） ---
   // 専用の Worker で solve する（Easy / Hard / Extreme の用意を待たせない）。使えなければこのスレッドで（その間は画面が止まる）。
@@ -488,6 +639,10 @@
     const button = e.target.closest('button[data-edit]');
     if (toolButton) selectTool(toolButton.dataset.tool);
     const action = button && button.dataset.edit;
+    if (action === 'stage') {
+      openStage();
+      return;
+    }
     if (action === 'menu') {
       finishStroke();
       openMenu();
@@ -511,6 +666,14 @@
 
   window.addEventListener('keydown', (e) => {
     down.add(e.code);
+    // 設定パネル・Stage ダイアログが出ている間は、Esc で閉じる以外のキーを受けない
+    if (screen === 'edit' && (panelCell || !stageOverlay.hidden)) {
+      if (e.code === 'Escape') {
+        closePanel();
+        closeStage();
+      }
+      return;
+    }
     if (screen === 'edit' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyZ') {
       e.preventDefault();
       undo();
@@ -534,8 +697,7 @@
       }
       const move = MOVE_KEYS[e.code];
       if (move) moveView(move[0], move[1]);
-      const digit = /^(?:Digit|Numpad)([1-6])$/.exec(e.code);
-      if (digit) selectTool(Custom.TOOLS[digit[1] - 1]);
+      if (TOOL_OF_KEY[e.code]) selectTool(TOOL_OF_KEY[e.code]);
     }
     if (e.code === 'KeyA') input.left = true;
     else if (e.code === 'KeyD') input.right = true;
