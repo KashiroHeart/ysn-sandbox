@@ -364,7 +364,7 @@
     if (action === 'play') play(Custom.toStage(custom.data), 'custom');
     else if (action === 'edit') openEditor();
     else if (action === 'show') openShowCode();
-    else if (action === 'image') { /* Task 11 で足す */ }
+    else if (action === 'image') saveImage();
     else if (action === 'load') openLoadCode();
     else if (action === 'title') backToTitle(customButton);
   });
@@ -770,6 +770,7 @@
   const token = (name, fallback) => css.getPropertyValue(name).trim() || fallback;
   const C = {
     bg: token('--bg', '#f4ecee'),
+    ink: token('--ink', '#4a1417'),
     field: token('--field', '#fcf7f8'),
     grid: token('--grid', 'rgba(214, 37, 60, .07)'),
     edge: token('--edge', 'rgba(214, 37, 60, .3)'),
@@ -924,6 +925,58 @@
     ctx.closePath();
     ctx.fillStyle = C.keyhole;
     ctx.fill();
+  }
+
+  // ---------- 画像の保存 ----------
+
+  // タイトルからファイル名を作る。使えない文字と制御文字を除き、空なら untitled
+  function imageFileName(title) {
+    const name = String(title)
+      .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '')
+      .trim()
+      .replace(/\.+$/, '')
+      .trim();
+    return (name || 'untitled') + '.png';
+  }
+
+  const IMAGE_BAND = 40;
+
+  // ステージ全体を等倍の別 canvas に描き、PNG で保存する
+  async function saveImage() {
+    if (!custom) return;
+    const d = custom.data;
+    try { await document.fonts.ready; } catch (e) { /* フォントが無くても描く */ }
+    const off = document.createElement('canvas');
+    off.width = d.cols * TILE;
+    off.height = IMAGE_BAND + d.rows * TILE;
+    const c2 = off.getContext('2d');
+    c2.fillStyle = C.bg;
+    c2.fillRect(0, 0, off.width, IMAGE_BAND);
+    c2.fillStyle = C.ink;
+    c2.font = '600 18px "Chakra Petch", system-ui, sans-serif';
+    c2.textBaseline = 'middle';
+    c2.fillText(d.title || '(Untitled)', 12, IMAGE_BAND / 2);
+    c2.save();
+    c2.translate(0, IMAGE_BAND);
+    const prevCtx = ctx;
+    try {
+      drawStage(d, null, 0, 0, 0, { arrows: true, still: true, ctx: c2, view: { w: off.width, h: off.height } });
+      ctx = c2;
+      drawMarks(d);
+    } finally {
+      ctx = prevCtx;
+    }
+    c2.restore();
+    const blob = await new Promise((resolve) => off.toBlob(resolve, 'image/png'));
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = imageFileName(d.title);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   // s: { cols, rows, grid, goal, （プレイ中は movers）, （エディタは opts） }。
