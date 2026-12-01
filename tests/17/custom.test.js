@@ -309,3 +309,12 @@ test('toStage は大きさ・足場の一覧を持ち、MOVER のマスを空き
   assert.equal(s.grid[5 * 12 + 4], R.EMPTY);
   assert.equal(s.grid[11], R.GOAL);
 });
+
+test('validSize は大きさの範囲と整数かを見る', () => {
+  assert.equal(C.validSize(10, 10), true);
+  assert.equal(C.validSize(60, 40), true);
+  assert.equal(C.validSize(9, 10), false);
+  assert.equal(C.validSize(10, 41), false);
+  assert.equal(C.validSize(10.5, 10), false);
+  assert.equal(C.validSize(NaN, 10), false);
+});

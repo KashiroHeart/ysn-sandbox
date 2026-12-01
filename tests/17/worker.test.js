@@ -25,3 +25,8 @@ test('mode を受け取ると、今までどおりその難易度のステージ
   assert.equal(out.stage.mode, 'easy');
   assert.equal(out.stage.grid.length, R.COLS * R.ROWS);
 });
+
+test('check の solve が例外を投げても、presses: null で返す', () => {
+  const out = send({ check: 8, stage: {} }); // grid がなく solve が投げる
+  assert.deepEqual(out, { check: 8, presses: null });
+});

@@ -72,3 +72,28 @@ test('resetPlayer で足場が初期位置に戻る', () => {
   R.resetPlayer(s, p);
   assert.deepEqual([...p.mv], [64, 1]);
 });
+
+// ---------- stage.special ----------
+test('hasSpecial: ブロックだけのステージは false、足場・水・鍵・鍵穴・動く足場があれば true', () => {
+  const mk = (v) => {
+    const s = R.fallbackStage();
+    s.grid = new Uint8Array(s.grid.length);
+    s.grid.fill(R.BLOCK, 0, 5);
+    delete s.special;
+    if (v) s.grid[10] = v;
+    return s;
+  };
+  assert.equal(R.hasSpecial(mk(0)), false);
+  assert.equal(mk(0).special, undefined);
+  for (const v of [R.PLATFORM, R.WATER, R.KEY, R.KEYHOLE]) assert.equal(R.hasSpecial(mk(v)), true, `tile ${v}`);
+  const m = mk(0);
+  m.movers = [{ c: 1, r: 1, dir: 1, speed: 1 }];
+  assert.equal(R.hasSpecial(m), true);
+});
+
+test('hasSpecial: 生成した Easy / Hard のステージは false', () => {
+  for (const mode of ['easy', 'hard']) {
+    const s = R.generateStage(mode, 3, { maxTries: 30, budgetMs: Infinity });
+    assert.equal(R.hasSpecial(s), false, mode);
+  }
+});

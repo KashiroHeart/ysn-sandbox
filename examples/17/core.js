@@ -731,6 +731,19 @@
     return keys;
   }
 
+  // 足場・水・鍵・鍵穴・動く足場のどれかがあるか。stage.special に覚えておく（なければ step はそれらの判定を飛ばす）
+  function hasSpecial(stage) {
+    if (stage.special !== undefined) return stage.special;
+    let sp = !!(stage.movers && stage.movers.length);
+    const { grid } = stage;
+    for (let i = 0; !sp && i < grid.length; i++) {
+      const v = grid[i];
+      sp = v === PLATFORM || v === WATER || v === KEY || v === KEYHOLE;
+    }
+    stage.special = sp;
+    return sp;
+  }
+
   // 鍵に触れたらビットを立て、すべて取ったら鍵穴を消す
   function takeKey(stage, p, cell) {
     const keys = keysOf(stage);
@@ -742,6 +755,7 @@
   // 足場の上面にのる判定は landTop にまとめる（置いた足場と、mv の位置にある動く足場の両方を見る）。
   // 足元が from から to へ（下向きに）動くとき、またぐ上面の y を返す。なければ -1
   function landTop(stage, mv, x, from, to) {
+    if (!hasSpecial(stage)) return -1;
     const left = x + HIT_LEFT;
     const right = x + HIT_RIGHT;
     if (mv && mv.length) {
@@ -764,6 +778,7 @@
 
   // 足元が足場の上面ちょうどにあり、底辺が足場と重なっているか
   function standsOnPlatform(stage, mv, x, y) {
+    if (!hasSpecial(stage)) return false;
     const feet = y + HIT_BOTTOM;
     const r = Math.round(feet / TILE);
     if (Math.abs(feet - r * TILE) > EPS || r >= stage.rows) return false;
@@ -775,6 +790,7 @@
 
   // 水に触れているか（1）、足場の 32×16 と重なっているか（2）を、ビットで返す
   function contact(stage, mv, x, y) {
+    if (!hasSpecial(stage)) return 0;
     const { cols, rows, grid } = stage;
     const c0 = Math.max(0, Math.floor((x + HIT_LEFT) / TILE));
     const c1 = Math.min(cols - 1, Math.floor((x + HIT_RIGHT) / TILE));
@@ -1178,7 +1194,7 @@
 
   self.Randactions = {
     TILE, COLS, ROWS, EMPTY, BLOCK, DIAMOND, GOAL, PLATFORM, MOVER, WATER, KEY, KEYHOLE, WATER_FALL, MAX_KEYS,
-    JUMP_SPEED, WATER_JUMP_SPEED, HIT_LEFT, HIT_RIGHT, keysOf,
+    JUMP_SPEED, WATER_JUMP_SPEED, HIT_LEFT, HIT_RIGHT, keysOf, hasSpecial,
     TICK_MS, JUMP_BUFFER, HIT_BOTTOM, MODES, SECTIONS, sectionShape, planSections,
     makeRng, newSeed, makeBuilder, decorate, buildStage, buildExtreme, fallbackStage, generateStage, demoStage,
     collides, touched, resetPlayer, step, solve, solveCuts,

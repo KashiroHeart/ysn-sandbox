@@ -8,7 +8,9 @@ self.addEventListener('message', (e) => {
   const R = self.Randactions;
   if (e.data.check != null) {
     const { check, stage } = e.data;
-    self.postMessage({ check, presses: R.solve(stage) });
+    let presses = null; // solve が例外を投げたら null（Too complex to check）
+    try { presses = R.solve(stage); } catch (err) { /* 判定できなかった */ }
+    self.postMessage({ check, presses });
     return;
   }
   const { mode } = e.data;

@@ -20,13 +20,14 @@
 
   // ---------- 進行 ----------
   let stage = null;
-  const player = { x: 0, y: 0, prevX: 0, prevY: 0, vy: 0, grounded: false, jumps: 0 };
+  const player = { x: 0, y: 0, prevX: 0, prevY: 0, prevMv: new Int32Array(0), vy: 0, grounded: false, jumps: 0 };
   const input = { left: false, right: false, jump: false, queue: 0 };
 
   function resetPlayer() {
     R.resetPlayer(stage, player);
     player.prevX = player.x;
     player.prevY = player.y;
+    player.prevMv = Int32Array.from(player.mv); // 動く足場も、前の位置を今の位置に揃える
     input.queue = 0;
   }
 
@@ -34,6 +35,8 @@
   function tick() {
     player.prevX = player.x;
     player.prevY = player.y;
+    if (player.prevMv.length !== player.mv.length) player.prevMv = new Int32Array(player.mv.length);
+    player.prevMv.set(player.mv);
     return R.step(stage, player, input);
   }
 
@@ -414,6 +417,7 @@
   // 盤面が変わったとき。Check の結果は古くなるので消し、Test play を押せるかを更新する
   function edited() {
     checkResult.textContent = '';
+    cancelCheck(); // 古い判定は止める（Worker は次の Check で作り直す）
     testButton.disabled = !Custom.canTest(custom.data);
   }
 
@@ -540,6 +544,7 @@
   // --- Stage ダイアログ ---
   // タイトルと大きさ。範囲外は閉じずに案内を出す。ダイアログ中は編集のキーを受けない
   const STAGE_HELP = 'Width 10–60, height 10–40, title up to 32 characters.';
+  const TITLE_HELP = "Title can't contain control characters.";
 
   function openStage() {
     finishStroke();
@@ -568,11 +573,9 @@
     const title = stageTitle.value;
     const cols = stageCols.valueAsNumber;
     const rows = stageRows.valueAsNumber;
-    const ok = Custom.validTitle(title)
-      && Number.isInteger(cols) && cols >= L.minCols && cols <= L.maxCols
-      && Number.isInteger(rows) && rows >= L.minRows && rows <= L.maxRows;
-    if (!ok) {
-      stageError.textContent = STAGE_HELP;
+    if (!Custom.validTitle(title) || !Custom.validSize(cols, rows)) {
+      // 長さと大きさは STAGE_HELP。制御文字だけが原因なら別の案内
+      stageError.textContent = Custom.validSize(cols, rows) && [...title].length <= L.title ? TITLE_HELP : STAGE_HELP;
       return;
     }
     // 変わらなければ configure は false を返すが、入力は正しいので閉じる
@@ -610,7 +613,24 @@
 
   function checkHere(id, s) {
     // ボタンの表示を先に描かせてから判定する
-    requestAnimationFrame(() => setTimeout(() => checked(id, R.solve(s)), 0));
+    requestAnimationFrame(() => setTimeout(() => {
+      let presses = null; // solve が例外を投げたら「判定できなかった」として扱う
+      try { presses = R.solve(s); } catch (e) { /* 結果は Too complex to check */ }
+      checked(id, presses);
+    }, 0));
+  }
+
+  // 判定中なら Worker ごと止め、ボタンを戻す
+  function cancelCheck() {
+    if (!checking) return;
+    if (checker) {
+      checker.terminate();
+      checker = null;
+    }
+    checking = null;
+    checkButton.disabled = false;
+    checkButton.removeAttribute('aria-busy');
+    checkButton.textContent = 'Check';
   }
 
   function startChecker() {
@@ -957,7 +977,7 @@
     c2.fillStyle = C.ink;
     c2.font = '600 18px "Chakra Petch", system-ui, sans-serif';
     c2.textBaseline = 'middle';
-    c2.fillText(d.title || '(Untitled)', 12, IMAGE_BAND / 2);
+    c2.fillText(d.title || '(Untitled)', 12, IMAGE_BAND / 2, off.width - 24);
     c2.save();
     c2.translate(0, IMAGE_BAND);
     const prevCtx = ctx;
@@ -1052,7 +1072,8 @@
       // プレイ中の移動プラットフォームは mv の位置に描く
       if (play && s.movers) {
         s.movers.forEach((m, i) => {
-          const x = play.mv[2 * i];
+          const a = play.mv[2 * i];
+          const x = opt.alpha === undefined ? a : Math.round((play.prevMv[2 * i] + (a - play.prevMv[2 * i]) * opt.alpha) * opt.dpr) / opt.dpr;
           if (x + TILE < -ox || x > vw - ox) return;
           drawPlatform(x, m.r * TILE);
         });
@@ -1142,7 +1163,7 @@
     const [ox, oy] = viewOffset(cx, cy);
     ctx.setTransform(dpr, 0, 0, dpr, ox * dpr, oy * dpr);
     const inPlay = !marks && screen !== 'title' && !BACKDROP.includes(screen);
-    drawStage(s, inPlay ? player : null, ox, oy, now, { arrows: screen === 'edit' });
+    drawStage(s, inPlay ? player : null, ox, oy, now, { arrows: screen === 'edit', alpha, dpr });
     if (marks) drawMarks(marks); else drawPlayer(px, py);
     if (screen === 'edit') drawHover();
   }

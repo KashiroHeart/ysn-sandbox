@@ -386,7 +386,7 @@
   }
 
   self.RandactionsCustom = {
-    TOOLS, TOOL_KEYS, LIMITS, create, clone, same, apply, optionAt, setOption, validTitle, resize, clearAll, cellsBetween, createEditor, toStage, canPlay, canTest, checkLabel,
+    TOOLS, TOOL_KEYS, LIMITS, create, clone, same, apply, optionAt, setOption, validTitle, validSize, resize, clearAll, cellsBetween, createEditor, toStage, canPlay, canTest, checkLabel,
     encode, decode, payloadOf, fromPayload,
   };
 })();
