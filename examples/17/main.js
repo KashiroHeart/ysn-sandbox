@@ -212,14 +212,16 @@
   // ロード中のステージは custom（custom.js の Editor。無ければ null）が持つ。変わるたびにコードにして localStorage に保存する
   const STORE_KEY = 'randactions2-custom';
   let custom = null;
+  // 読み込みは非同期（Task 9 で保存の順序・読み込み前の操作を整える）
   try {
-    const d = Custom.decode(localStorage.getItem(STORE_KEY));
-    if (d) custom = Custom.createEditor(d);
+    Custom.decode(localStorage.getItem(STORE_KEY)).then((d) => {
+      if (d && !custom) custom = Custom.createEditor(d);
+    });
   } catch { /* localStorage が使えなければ、ページを閉じると消える */ }
 
-  function save() {
+  async function save() {
     if (!custom) return;
-    try { localStorage.setItem(STORE_KEY, Custom.encode(custom.data)); } catch { /* 同上 */ }
+    try { localStorage.setItem(STORE_KEY, await Custom.encode(custom.data)); } catch { /* 同上 */ }
   }
 
   function openMenu() {
@@ -243,8 +245,8 @@
     show('edit');
   }
 
-  function openShowCode() {
-    codeOut.value = Custom.encode(custom.data);
+  async function openShowCode() {
+    codeOut.value = await Custom.encode(custom.data);
     copyNote.textContent = '';
     copyButton.textContent = 'Copy';
     show('show-code');
@@ -277,8 +279,8 @@
   }
 
   // 読めたらロード中のステージを置き換え（Undo の履歴も消える）、メニューへ戻る。確認は出さない
-  function loadCode() {
-    const d = Custom.decode(codeIn.value);
+  async function loadCode() {
+    const d = await Custom.decode(codeIn.value);
     if (!d) {
       loadError.textContent = "This code can't be read.";
       return;
