@@ -966,6 +966,10 @@
   // そのときは回数を多めに見積もる。少なく見積もることはない）。
   // 戻り値: 回数。maxPresses 回までで届かなければ Infinity、状態数が maxStates を超えたら null。
   //
+  // 鍵か動く足場があれば、状態に取った鍵のビット（got）と足場全体の状態の番号（mid）を足す。
+  // 鍵穴が消えたかどうかは got から決まる。足場は自機によらず動くので、mid の遷移は表に覚えて使い回す。
+  // 鍵が MAX_KEYS を超えるステージは調べず null を返す。
+  //
   // solveCuts は同じ探索で、難配置（区間の型のうち tier が 'hard' のもの）を飛ばせるかも確かめる。
   // 状態ごとに「これまでに本体に触れた難配置」のビットを持たせて全状態を探し、
   // あるビットが立たないままゴールに届いたら、その難配置には抜け道がある。
@@ -999,13 +1003,29 @@
     const key = (x, y, vy, j, h, g) =>
       ((((((Math.round(x / SOLVE_QX) + 8) * 1024 + (Math.round(y / SOLVE_QY) + 8)) * 128
         + (Math.round(vy / SOLVE_QV) + 48)) * 4 + j) * 2 + h) * 2 + (g ? 1 : 0));
-    const seen = cuts ? new Map() : new Set();
-    const X = [], Y = [], V = [], J = [], H = [], G = [], T = [], M = [];
+    const keys = keysOf(stage);
+    if (keys.length > MAX_KEYS) return cuts ? { presses: Infinity, avoid: 0, overflow: true } : null;
+    const full = (1 << keys.length) - 1;
     const p = resetPlayer(stage, {});
+    const extra = keys.length > 0 || p.mv.length > 0;
+    // 足場全体の状態（p.mv の中身）に番号を振る。nextMid[mid * 2 + (open ? 1 : 0)] に 1 tick 後の番号を覚える
+    const ids = new Map();   // p.mv を文字列にしたもの → 番号
+    const configs = [];      // 番号 → Int32Array
+    const nextMid = [];
+    const intern = (mv) => {
+      const k = mv.join(',');
+      let id = ids.get(k);
+      if (id === undefined) { id = configs.length; ids.set(k, id); configs.push(Int32Array.from(mv)); }
+      return id;
+    };
+    let mid = intern(p.mv);
+    const seen = cuts ? new Map() : new Set();
+    const X = [], Y = [], V = [], J = [], H = [], G = [], T = [], M = [], GOT = [], MID = [];
     const input = { left: false, right: false, jump: false, queue: 0 };
     const add = (h, t, m) => {
       if (!(p.vy < -JUMP_RELEASE_MIN)) h = 0; // 押し続けて意味があるのは上昇中だけ
-      const k = key(p.x, p.y, p.vy, p.jumps, h, p.grounded);
+      const base = key(p.x, p.y, p.vy, p.jumps, h, p.grounded);
+      const k = extra ? `${base}:${p.got}:${mid}` : base;
       if (cuts) {
         // 同じ状態を、触れた難配置がその一部だけのビットですでに見ていれば、その先も見たことになる
         const list = seen.get(k);
@@ -1016,6 +1036,7 @@
         seen.add(k);
       }
       X.push(p.x); Y.push(p.y); V.push(p.vy); J.push(p.jumps); H.push(h); G.push(p.grounded); T.push(t); M.push(m);
+      GOT.push(p.got); MID.push(mid);
       return X.length - 1;
     };
     let best = Infinity;
@@ -1034,12 +1055,23 @@
             if (mode === 1 && !H[i]) continue;          // 押し続けられるのは押し続けている最中だけ
             if (mode === 2 && J[i] >= MAX_JUMPS) continue; // 跳べないときの押下（先読み）は省く
             p.x = X[i]; p.y = Y[i]; p.vy = V[i]; p.jumps = J[i]; p.grounded = G[i];
+            let t = -1;
+            if (extra) {
+              p.got = GOT[i];
+              p.open = keys.length > 0 && p.got === full;
+              p.mv.set(configs[MID[i]]);
+              t = MID[i] * 2 + (p.open ? 1 : 0); // 足場は鍵を取る前に動くので、step の前の open で引く
+            }
             input.left = dir < 0;
             input.right = dir > 0;
             input.jump = mode !== 0;
             input.queue = mode === 2 ? 1 : 0;
             const r = step(stage, p, input);
             if (r === 'miss') continue;
+            if (extra) {
+              mid = nextMid[t];
+              if (mid === undefined) mid = nextMid[t] = intern(p.mv);
+            }
             const m = cuts ? M[i] | touchedBodies(stage, cuts.bodyOf, p.x, p.y) : 0;
             if (r === 'clear') {
               const count = presses + (mode === 2 ? 1 : 0);
