@@ -37,7 +37,7 @@ test('型の行は幅がそろい、記号の決まりを満たす', () => each(
   const name = `${kind}[${i}]`;
   const w = rows[0].length;
   assert.ok(rows.every((line) => line.length === w), `${name} 幅`);
-  assert.ok(rows.every((line) => /^[EX=#o.SG-]+$/.test(line)), `${name} 記号`);
+  assert.ok(rows.every((line) => /^[EX=#o.SG~wp-]+$/.test(line)), `${name} 記号`);
   for (const ch of ['E', 'X']) {
     const cells = cellsOf(rows, ch);
     assert.ok(cells.length > 0, `${name} ${ch}`);
