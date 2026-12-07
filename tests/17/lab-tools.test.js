@@ -9,15 +9,16 @@ const { R, C, stageFromRows, runPlan, measure, GRIDS } = require('./helpers.js')
 
 // 水の柱を 3 回跳んで登り、右上の出口へ抜ける小さな型（押下 3 回の台本の確かめ用）
 const CLIMB = [
-  '......XXX',
   '...~~...G',
+  '...~~.XXX',
+  '...~~....',
   '...~~....',
   '...~~....',
   'S..~~....',
   'EEE~~....',
   '---==----',
 ];
-const CLIMB_PLAN = null; // Step 3 で求めた値を入れる
+const CLIMB_PLAN = [0, 8, 10, 16, 28, 16]; // 押下 3 回（solve の最少回数も 3）
 
 test('stageFromRows は水・静止プラットフォームの記号を置き、w を本体にする', () => {
   const s = stageFromRows(['S.~wp', 'EEEEE', '..G..'], 0, 0);
@@ -31,8 +32,10 @@ test('stageFromRows は水・静止プラットフォームの記号を置き、
 });
 
 test('runPlan は押下 3 回の台本（偶数長 6）で水の柱を登ってクリアする', () => {
-  assert.ok(Array.isArray(CLIMB_PLAN) && CLIMB_PLAN.length === 6);
-  assert.equal(runPlan(stageFromRows(CLIMB, 6, 6), CLIMB_PLAN, 1), 'clear');
+  const s = stageFromRows(CLIMB, 6, 6);
+  assert.equal(R.solve(s), 3);
+  assert.equal(runPlan(s, CLIMB_PLAN, 1), 'clear');
+  assert.notEqual(runPlan(s, CLIMB_PLAN.slice(0, 4), 1), 'clear'); // 2 回では届かない
 });
 
 test('runPlan の 2・4・5 要素の台本は今までどおり（drop・capped・overhang）', () => {

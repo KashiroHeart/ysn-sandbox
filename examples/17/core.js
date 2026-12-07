@@ -193,7 +193,8 @@
   // ---------- 区間の型 ----------
   // Hard / Extreme の経路に組み込む、動ける範囲を絞った地形。右向き（左から入って右へ抜ける）で書き、左向きは左右を反転して使う。
   // 記号: E 入口の足場、X 出口の足場、= ほかの四角、# 菱型、o 本体（意図した軌道が必ず通る空き。抜け道の判定に使う）、
-  //       . 空けておくマス、S 着地場所（空き。テストの開始位置）、G テストのゴール位置（空き）、- 型の外（何を置いてもよい）。
+  //       . 空けておくマス、S 着地場所（空き。テストの開始位置）、G テストのゴール位置（空き）、- 型の外（何を置いてもよい）、
+  //       ~ 水、w 水で本体、p 静止プラットフォーム。
   // 本体の周り 8 マスは型の中に収める（型の中は keep になり、飾りの菱型が本体のすぐ横に来ない）。
   // widths は変形ごとの実測の幅（tick）。tests/17/windows-slow.js で測る（押す時期・離す時期などを独立に ±r tick ずらしても
   // 必ずクリアできる幅 2r+1）。段階は難易度ごとの帯で決まる（tierOf）。turn の型は入った向きと逆に抜ける（折り返し専用）。
@@ -425,13 +426,13 @@
     };
 
     // 区間の型 kind の変形 variant を段階 tier として、足場 prev から dir の向きへ普通のジャンプ 1 回で入口の足場に乗れる場所に置く。
-    // 型の四角・菱型は空いた（keep でない）マスに、型の空きは空いたマスに置く。跳ぶ空間（linkZones）に何もないことも確かめる。
+    // 型の四角・菱型・水・静止プラットフォームは空いた（keep でない）マスに、型の空きは空いたマスに置く。跳ぶ空間（linkZones）に何もないことも確かめる。
     // 置けたら型の中（'-' 以外）を keep にし、{ section, exit（出口の足場）, dir（抜ける向き） } を返す
     const placeSection = (prev, dir, kind, variant, m, tier) => {
       const def = SECTIONS[kind];
       const shape = sectionShape(def.variants[variant], dir);
       const { entry, exit } = shape;
-      const solidOf = { E: BLOCK, X: BLOCK, '=': BLOCK, '#': DIAMOND };
+      const solidOf = { E: BLOCK, X: BLOCK, '=': BLOCK, '#': DIAMOND, '~': WATER, w: WATER, p: PLATFORM };
       const local = []; // 型の中のマス [列, 行, 記号]
       shape.rows.forEach((line, r) => [...line].forEach((ch, c) => { if (ch !== '-') local.push([c, r, ch]); }));
       for (let t = 0; t < 40; t++) {
@@ -458,7 +459,7 @@
         for (const [c, r, ch] of local) {
           const i = (or + r) * COLS + oc + c;
           if (ch in solidOf) grid[i] = solidOf[ch];
-          if (ch === 'o') body.push(i);
+          if (ch === 'o' || ch === 'w') body.push(i);
           keep[i] = 1;
           cells.push(i);
         }
