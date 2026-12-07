@@ -139,8 +139,9 @@
     },
   };
   // Hard / Extreme は押下回数ではなく、区間の型（SECTIONS）とその並びで難しさを作る。骨組み（普通の足場のつなぎ方）は Easy と同じ。
-  // 区間は難配置 3〜5 個・癒し区間 1〜2 個。到達判定（solveCuts）で、クリアできて難配置を飛ばせないものを採る
-  MODES.extreme = {
+  // 型の段階（難配置 / 癒し区間）は、型の変形ごとの実測の幅が bands のどちらに入るかで決まる（tierOf）。
+  // 到達判定（solveCuts）で、クリアできて難配置を飛ばせないものを採る
+  const SECTIONED = {
     sectioned: true,
     firstRow: [18, ROWS - 2],         // 下の方から始めて、折り返しながら上へ積む
     firstLen: [2, 3],
@@ -149,9 +150,6 @@
     len: MODES.easy.len,
     links: [0, 4],                    // 区間の前にはさむ普通の足場の数（区間が置けるまで足す。入口へのジャンプとは別）
     attempts: 30,                     // 区間 1 つにつき、普通の足場のつなぎ方を何通り試すか
-    hard: [3, 5],
-    relief: [1, 2],
-    overhangRate: 0.25,               // ネズミ返しを狙う割合（含まれるステージが 1/3 前後になるよう調整した値）
     floor: 0,
     side: [0, 2],                     // 寄り道の足場・柱は、区間の抜け道になりやすいので少なめにする
     pillars: [0, 1],
@@ -160,21 +158,52 @@
     maxTries: 12,                     // 検証まで進める候補の数
     budgetMs: 20000,
   };
-  MODES.hard = { ...MODES.extreme }; // 仮。区間の型の段階を難易度ごとに分けるまで、Extreme と同じ
+  MODES.hard = {
+    ...SECTIONED,
+    bands: { hard: [3, 5], relief: [9, 11] }, // 幅（tick）の帯
+    hard: [3, 5],                     // 難配置の数
+    relief: [1, 2],                   // 癒し区間の数
+    run: 2,                           // 難配置を続けられる数
+    turnRate: 0,                      // 折り返し専用の型を狙う割合
+    maxTurns: 0,                      // 折り返し専用の型の上限
+    special: false,                   // 新しいブロック（水・静止プラットフォーム）の型を使うか
+    keys: 0,                          // 折り返しに置く鍵の上限
+  };
+  MODES.extreme = {
+    ...SECTIONED,
+    bands: { hard: [3, 3], relief: [5, 7] },
+    hard: [4, 6],
+    relief: [1, 2],
+    run: 3,
+    turnRate: 0.25,                   // 今までの Extreme でネズミ返しが 1/3 前後のステージに出た値
+    maxTurns: 1,
+    special: true,
+    keys: 3,
+  };
+
+  // 幅 width の変形が、難易度 m でどの段階になるか（どちらでもなければ null）
+  function tierOf(width, m) {
+    for (const tier of ['hard', 'relief']) {
+      const [lo, hi] = m.bands[tier];
+      if (width >= lo && width <= hi) return tier;
+    }
+    return null;
+  }
 
   // ---------- 区間の型 ----------
-  // Extreme の経路に組み込む、動ける範囲を絞った地形。右向き（左から入って右へ抜ける）で書き、左向きは左右を反転して使う。
+  // Hard / Extreme の経路に組み込む、動ける範囲を絞った地形。右向き（左から入って右へ抜ける）で書き、左向きは左右を反転して使う。
   // 記号: E 入口の足場、X 出口の足場、= ほかの四角、# 菱型、o 本体（意図した軌道が必ず通る空き。抜け道の判定に使う）、
   //       . 空けておくマス、S 着地場所（空き。テストの開始位置）、G テストのゴール位置（空き）、- 型の外（何を置いてもよい）。
   // 本体の周り 8 マスは型の中に収める（型の中は keep になり、飾りの菱型が本体のすぐ横に来ない）。
-  // tier: 'hard' は難配置（幅 3〜5 tick）、'relief' は癒し区間（幅 9〜11 tick）。turn の型は入った向きと逆に抜ける。
-  // 幅は tests/17/windows-slow.js で測る（押す時期・離す時期などを独立に ±r tick ずらしても必ずクリアできる幅 2r+1）
+  // widths は変形ごとの実測の幅（tick）。tests/17/windows-slow.js で測る（押す時期・離す時期などを独立に ±r tick ずらしても
+  // 必ずクリアできる幅 2r+1）。段階は難易度ごとの帯で決まる（tierOf）。turn の型は入った向きと逆に抜ける（折り返し専用）。
+  // 水・静止プラットフォームを含む型は、special の難易度（Extreme）でだけ使う
   const repeat = (ch, n) => ch.repeat(n);
   const SECTIONS = {
     // 落下→空中ジャンプ。天井の手前の縦 2 マスの菱型は、着地場所から天井を越える抜け道を塞ぐ
     drop: {
-      tier: 'hard',
       turn: false,
+      widths: [3],
       variants: [[
         '---#------',
         '--.#####.-',
@@ -187,8 +216,8 @@
     // 低い天井の小ジャンプ（隙間 g = 2, 3, 4）。足場から歩いて少し落ちてから跳ぶと隙間の行に入るので、隙間も本体にし、
     // その下の行も空けておく（隙間の下に菱型があると幅が縮む）
     hop: {
-      tier: 'hard',
       turn: false,
+      widths: [3, 3, 5],
       variants: [2, 3, 4].map((g) => [
         '---.' + repeat('#', g + 2) + '.-',
         '....' + repeat('o', g + 2) + '..',
@@ -200,8 +229,8 @@
     // 天井付きの 2 段ジャンプ（穴 g = 1, 2, 3）。3 段上の足場の上を、頭上に 1 段空けて塞ぐ。
     // 上段の足場は天井の外へ 2 マス延ばし、次のジャンプの踏み切りにする
     capped: {
-      tier: 'hard',
       turn: false,
+      widths: [3, 3, 3],
       variants: [1, 2, 3].map((g) => [
         repeat('#', g + 7) + '--',
         '....' + repeat('o', g) + '.....',
@@ -215,8 +244,8 @@
     // ネズミ返し。折り返し専用で、ネズミ返しの上から X（出口）へ跳び、逆向きへ進む。反対側は菱型と四角で塞ぐ。
     // X へ跳ぶときに通る、X の上の行も空けておく
     overhang: {
-      tier: 'hard',
       turn: true,
+      widths: [3],
       variants: [[
         '-.....--',
         '..X.....',
@@ -229,8 +258,8 @@
     },
     // 広めの菱型ゲート（開口 3 段・穴 3、開口 3 段・穴 4、開口 4 段・穴 4）。ゲートは穴の中央の 2 列
     gate: {
-      tier: 'relief',
       turn: false,
+      widths: [9, 9, 9],
       variants: [[3, 3], [3, 4], [4, 4]].map(([open, pit]) => {
         const w = 6 + pit;
         const gc = 3 + Math.floor((pit - 2) / 2);
@@ -246,8 +275,8 @@
     },
     // 天井まで 2 段空けた小ジャンプ（隙間 g = 3, 4）。hop と同じく隙間の下の行も空けておく
     roomy: {
-      tier: 'relief',
       turn: false,
+      widths: [9, 11],
       variants: [3, 4].map((g) => [
         '----' + repeat('#', g + 2) + '--',
         '....' + repeat('.', g + 2) + '..',
@@ -273,30 +302,49 @@
     return shape;
   }
 
-  // Extreme の区間の並びを決める。難配置は 2 つまでしか続けず、癒し区間は続けず、最後は難配置にし、同じ種類は続けない。
-  // 折り返し専用の型（ネズミ返し）は含めない（buildExtreme が折り返すときに差し込む）
+  // 型 kind の変形のうち、難易度 m で段階 tier になるものの添字。水・静止プラットフォームを含む型は m.special のときだけ
+  function variantsFor(kind, tier, m) {
+    const def = SECTIONS[kind];
+    if (!m.special && def.variants.some((rows) => rows.some((line) => /[~wp]/.test(line)))) return [];
+    const out = [];
+    def.widths.forEach((w, i) => { if (tierOf(w, m) === tier) out.push(i); });
+    return out;
+  }
+
+  // 区間の並びを決める。難配置は m.run 個までしか続けず、癒し区間は続けず、最後は難配置にし、同じ種類は続けない。
+  // 折り返し専用の型は含めない（buildSections が折り返すときに差し込む）
   function planSections(rng, m) {
     const int = (a, b) => a + Math.floor(rng() * (b - a + 1));
-    const kindsOf = (tier) => Object.keys(SECTIONS).filter((k) => SECTIONS[k].tier === tier && !SECTIONS[k].turn);
+    const kindsOf = (tier) => Object.keys(SECTIONS).filter((k) => !SECTIONS[k].turn && variantsFor(k, tier, m).length > 0);
     const relief = int(m.relief[0], m.relief[1]);
-    // 難配置は 2 つまでしか続けられないので、並べられる数は癒し区間の数で決まる
-    const hard = int(m.hard[0], Math.min(m.hard[1], 2 * (relief + 1)));
+    // 難配置は m.run 個までしか続けられないので、並べられる数は癒し区間の数で決まる
+    const hard = int(m.hard[0], Math.min(m.hard[1], m.run * (relief + 1)));
     const ok = (t) => t[t.length - 1] === 'hard' && t.every((x, i) =>
-      !(x === 'relief' && t[i - 1] === 'relief') && !(x === 'hard' && t[i - 1] === 'hard' && t[i - 2] === 'hard'));
-    let tiers;
-    do {
-      tiers = [...Array(hard).fill('hard'), ...Array(relief).fill('relief')];
-      for (let i = tiers.length - 1; i > 0; i--) {
-        const j = int(0, i);
-        [tiers[i], tiers[j]] = [tiers[j], tiers[i]];
+      !(x === 'relief' && t[i - 1] === 'relief') && !(i >= m.run && t.slice(i - m.run, i + 1).every((y) => y === 'hard')));
+    // 段階の並びを引き、種類を割り当てる。直前と同じ種類を除くと候補が残らなければ引き直す
+    // （100 回で作れなければ、同じ種類を続けてよいことにする）
+    for (let attempt = 0; ; attempt++) {
+      let tiers;
+      do {
+        tiers = [...Array(hard).fill('hard'), ...Array(relief).fill('relief')];
+        for (let i = tiers.length - 1; i > 0; i--) {
+          const j = int(0, i);
+          [tiers[i], tiers[j]] = [tiers[j], tiers[i]];
+        }
+      } while (!ok(tiers));
+      let prev = null;
+      const plan = [];
+      for (const tier of tiers) {
+        let kinds = kindsOf(tier).filter((k) => k !== prev);
+        if (!kinds.length) {
+          if (attempt < 100) break;
+          kinds = kindsOf(tier);
+        }
+        prev = kinds[int(0, kinds.length - 1)];
+        plan.push({ tier, kind: prev });
       }
-    } while (!ok(tiers));
-    let prev = null;
-    return tiers.map((tier) => {
-      const kinds = kindsOf(tier).filter((k) => k !== prev);
-      prev = kinds[int(0, kinds.length - 1)];
-      return { tier, kind: prev };
-    });
+      if (plan.length === tiers.length) return plan;
+    }
   }
 
   // ---------- ステージ生成 ----------
@@ -307,14 +355,14 @@
   const HEADROOM = 3; // 経路の足場の上に空けておく段数
   const ARC = 4;      // 足場から足場へ移るとき、高い方の足場よりさらに上に空けておく段数
 
-  // 盤面・keep・経路の足場の一覧と、それを扱う道具をまとめたもの。buildStage と buildExtreme が使う
+  // 盤面・keep・経路の足場の一覧と、それを扱う道具をまとめたもの。buildStage と buildSections が使う
   function makeBuilder(rng) {
     const int = (a, b) => a + Math.floor(rng() * (b - a + 1));
     const pick = (list) => list[int(0, list.length - 1)];
     const grid = new Uint8Array(COLS * ROWS);
     const keep = new Uint8Array(COLS * ROWS);
     const plats = [];    // 経路の足場
-    const sections = []; // 置いた区間（Extreme だけが使う）
+    const sections = []; // 置いた区間（Hard / Extreme だけが使う）
     const inside = (c, r) => c >= 0 && c < COLS && r >= 0 && r < ROWS;
     const free = (c, r) => inside(c, r) && grid[r * COLS + c] === EMPTY && !keep[r * COLS + c];
     const rowFree = (c, r, len) => {
@@ -331,7 +379,7 @@
     };
     const mark = (z) => eachCell(z[0], z[1], z[2], z[3], (i) => { keep[i] = 1; });
     // z の中に空きでないマスがあるか。経路を作る時点の Easy / Hard の盤面には四角しかないので、
-    // 四角があるかを見るのと同じ結果になる。Extreme では区間の型の菱型も避ける
+    // 四角があるかを見るのと同じ結果になる。Hard / Extreme では区間の型の菱型も避ける
     const occupied = (z) => !eachCell(z[0], z[1], z[2], z[3], (i) => grid[i] === EMPTY);
     const fillRow = (c, r, len) => {
       for (let i = 0; i < len; i++) grid[r * COLS + c + i] = BLOCK;
@@ -371,10 +419,10 @@
       return null;
     };
 
-    // 区間の型 kind の変形 variant を、足場 prev から dir の向きへ普通のジャンプ 1 回で入口の足場に乗れる場所に置く。
+    // 区間の型 kind の変形 variant を段階 tier として、足場 prev から dir の向きへ普通のジャンプ 1 回で入口の足場に乗れる場所に置く。
     // 型の四角・菱型は空いた（keep でない）マスに、型の空きは空いたマスに置く。跳ぶ空間（linkZones）に何もないことも確かめる。
     // 置けたら型の中（'-' 以外）を keep にし、{ section, exit（出口の足場）, dir（抜ける向き） } を返す
-    const placeSection = (prev, dir, kind, variant, m) => {
+    const placeSection = (prev, dir, kind, variant, m, tier) => {
       const def = SECTIONS[kind];
       const shape = sectionShape(def.variants[variant], dir);
       const { entry, exit } = shape;
@@ -412,7 +460,7 @@
         zones.forEach(mark);
         const exitDir = def.turn ? -dir : dir;
         const section = {
-          kind, tier: def.tier, variant, dir, exitDir, c: oc, r: or, w: shape.w, h: shape.h,
+          kind, tier, variant, dir, exitDir, c: oc, r: or, w: shape.w, h: shape.h,
           exit: { c: oc + exit.c, r: or + exit.r, len: exit.len }, body, cells,
         };
         sections.push(section);
@@ -549,14 +597,15 @@
     return { cols: COLS, rows: ROWS, grid, start, goal };
   }
 
-  // Extreme の経路。planSections の並びどおりに区間を置き、区間と区間の間は普通の足場でつなぐ。
+  // Hard / Extreme の経路。planSections の並びどおりに区間を置き、区間と区間の間は普通の足場でつなぐ。
   // 並びの途中で置けなくなったら、最後に置いた難配置まで戻す。難配置・癒し区間が最低数に届かなければ null を返す。
   // 抜け道がないかは solveCuts で確かめる
-  function buildExtreme(rng, m) {
+  function buildSections(rng, m) {
     const b = makeBuilder(rng);
     const { grid, int } = b;
     const plan = planSections(rng, m);
-    const wantOverhang = rng() < m.overhangRate;
+    const wantTurn = rng() < m.turnRate;
+    const turnKinds = Object.keys(SECTIONS).filter((k) => SECTIONS[k].turn && variantsFor(k, 'hard', m).length > 0);
 
     const len0 = int(m.firstLen[0], m.firstLen[1]);
     const fromLeft = rng() < 0.5;
@@ -567,22 +616,25 @@
     };
     b.addPlat(first);
 
-    // 種類 kind の変形を、シャッフルした順に試す
-    const tryKind = (p, dir, kind) => {
-      const order = SECTIONS[kind].variants.map((_, i) => i);
-      for (let i = order.length - 1; i > 0; i--) {
+    const shuffled = (list) => {
+      const out = list.slice();
+      for (let i = out.length - 1; i > 0; i--) {
         const j = int(0, i);
-        [order[i], order[j]] = [order[j], order[i]];
+        [out[i], out[j]] = [out[j], out[i]];
       }
-      for (const v of order) {
-        const placed = b.placeSection(p, dir, kind, v, m);
+      return out;
+    };
+    // 種類 kind のうち段階 tier になる変形を、シャッフルした順に試す
+    const tryKind = (p, dir, kind, tier) => {
+      for (const v of shuffled(variantsFor(kind, tier, m))) {
+        const placed = b.placeSection(p, dir, kind, v, m, tier);
         if (placed) return placed;
       }
       return null;
     };
 
     // 区間の型を置く場所は、直前の区間の出口から普通の足場を 0〜links[1] 個つないだ先で探す。
-    // 足場は Hard と同じように進め、壁に当たったら折り返す。区間はその足場から前にも後ろにも試す（後ろは折り返し）。
+    // 足場は Easy と同じように進め、壁に当たったら折り返す。区間はその足場から前にも後ろにも試す（後ろは折り返し）。
     // 1 通りのつなぎ方で置けなければ、つなぎ方を変えて attempts 回まで試す
     const tryItem = (item, start, dir0) => {
       let p = start;
@@ -590,14 +642,16 @@
       for (let links = 0; ; links++) {
         if (links >= m.links[0]) {
           for (const dd of [d, -d]) {
-            const placed = tryKind(p, dd, item.kind);
+            const placed = tryKind(p, dd, item.kind, item.tier);
             if (placed) return placed;
-            // 次の難配置が置けないときは、代わりにネズミ返し（折り返し専用）を 1 回だけ試す
-            if (dd === d && item.tier === 'hard' && wantOverhang && !usedOverhang) {
-              const turn = tryKind(p, d, 'overhang');
-              if (turn) {
-                usedOverhang = true;
-                return turn;
+            // 次の難配置が置けないときは、代わりに折り返し専用の型を試す（maxTurns 回まで）
+            if (dd === d && item.tier === 'hard' && wantTurn && turnsUsed < m.maxTurns) {
+              for (const kind of shuffled(turnKinds)) {
+                const turn = tryKind(p, d, kind, 'hard');
+                if (turn) {
+                  turnsUsed++;
+                  return turn;
+                }
               }
             }
           }
@@ -617,7 +671,7 @@
 
     let dir = fromLeft ? 1 : -1;
     let prev = first;
-    let usedOverhang = false;
+    let turnsUsed = 0;
     let lastHard = null; // 最後に難配置を置いた直後の状態
     for (const item of plan) {
       const snap = b.snapshot();
@@ -1133,7 +1187,7 @@
   // ---------- 難易度つきの生成 ----------
   // 候補を作っては solve で押下回数を確かめ、範囲に入ったものを返す。
   // maxTries 個（solve まで進んだ候補の数）を試すか budgetMs を過ぎたら、範囲に最も近かったものを返す。
-  // Extreme は buildExtreme の候補を solveCuts で確かめ、クリアできて難配置を飛ばせないもの（valid）を返す。
+  // Hard / Extreme（sectioned）は buildSections の候補を solveCuts で確かめ、クリアできて難配置を飛ばせないもの（valid）を返す。
   function generateStage(mode, seed, opt = {}) {
     const m = MODES[mode];
     const sectioned = !!m.sectioned;
@@ -1147,8 +1201,8 @@
     for (let built = 0; built < 2000 && tries < maxTries; built++) {
       if (tries > 0 && now() - t0 > budgetMs) break;
       if (sectioned) {
-        // Extreme はクリアできて、抜け道のある難配置が最も少ないもの（0 個になったらそこで決める）を採る
-        const s = buildExtreme(rng, m);
+        // クリアできて、抜け道のある難配置が最も少ないもの（0 個になったらそこで決める）を採る
+        const s = buildSections(rng, m);
         if (!s) continue;
         tries++;
         const r = solveCuts(s);
@@ -1198,8 +1252,8 @@
   self.Randactions = {
     TILE, COLS, ROWS, EMPTY, BLOCK, DIAMOND, GOAL, PLATFORM, MOVER, WATER, KEY, KEYHOLE, WATER_FALL, MAX_KEYS,
     JUMP_SPEED, WATER_JUMP_SPEED, HIT_LEFT, HIT_RIGHT, keysOf, hasSpecial,
-    TICK_MS, JUMP_BUFFER, HIT_BOTTOM, MODES, SECTIONS, sectionShape, planSections,
-    makeRng, newSeed, makeBuilder, decorate, buildStage, buildExtreme, fallbackStage, generateStage, demoStage,
+    TICK_MS, JUMP_BUFFER, HIT_BOTTOM, MODES, SECTIONS, tierOf, variantsFor, sectionShape, planSections,
+    makeRng, newSeed, makeBuilder, decorate, buildStage, buildSections, fallbackStage, generateStage, demoStage,
     collides, touched, resetPlayer, step, solve, solveCuts,
   };
 })();

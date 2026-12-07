@@ -1,40 +1,74 @@
-// Extreme の区間の並び（planSections）。
+// Hard / Extreme の区間の並び（planSections）と、幅から段階を決める tierOf。
 'use strict';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { R, checkComposition } = require('./helpers.js');
 
+const H = (kind) => ({ tier: 'hard', kind });
+const L = (kind) => ({ tier: 'relief', kind });
+
 test('checkComposition は規則を破った並びを見つける', () => {
-  const H = (kind) => ({ tier: 'hard', kind });
-  const L = (kind) => ({ tier: 'relief', kind });
-  assert.deepEqual(checkComposition([H('drop'), L('gate'), H('hop'), H('capped')]), []);
-  assert.deepEqual(checkComposition([H('drop'), H('hop'), H('capped'), L('gate'), H('drop')]), ['hard-run']);
-  assert.deepEqual(checkComposition([H('drop'), L('gate'), L('roomy'), H('hop'), H('drop')]), ['relief-run']);
-  assert.deepEqual(checkComposition([H('drop'), L('gate'), H('hop'), L('roomy')]), ['hard-count', 'last-not-hard']);
-  assert.deepEqual(checkComposition([H('drop'), H('drop'), L('gate'), H('hop')]), ['same-kind']);
-  assert.deepEqual(checkComposition([H('drop'), H('hop'), H('capped')]), ['relief-count', 'hard-run']);
+  const m = R.MODES.hard;
+  assert.deepEqual(checkComposition([H('drop'), L('gate'), H('hop'), H('capped')], m), []);
+  assert.deepEqual(checkComposition([H('drop'), H('hop'), H('capped'), L('gate'), H('drop')], m), ['hard-run']);
+  assert.deepEqual(checkComposition([H('drop'), L('gate'), L('roomy'), H('hop'), H('drop')], m), ['relief-run']);
+  assert.deepEqual(checkComposition([H('drop'), L('gate'), H('hop'), L('roomy')], m), ['hard-count', 'last-not-hard']);
+  assert.deepEqual(checkComposition([H('drop'), H('drop'), L('gate'), H('hop')], m), ['same-kind']);
+  assert.deepEqual(checkComposition([H('drop'), H('hop'), H('capped')], m), ['relief-count', 'hard-run']);
+  assert.deepEqual(checkComposition([H('drop'), L('gate'), H('overhang'), H('hop')], m), ['turn-count']);
 });
 
-test('並びはいつも規則を満たし、ネズミ返しを含まない', () => {
-  for (let seed = 1; seed <= 2000; seed++) {
-    const plan = R.planSections(R.makeRng(seed), R.MODES.extreme);
-    assert.deepEqual(checkComposition(plan), [], `seed ${seed}`);
-    assert.ok(plan.every((x) => x.kind !== 'overhang'), `seed ${seed}`);
-  }
+test('checkComposition は run: 3 なら難配置 3 連続を許し、4 連続を hard-run にする', () => {
+  const m = R.MODES.extreme;
+  assert.equal(m.run, 3);
+  assert.deepEqual(checkComposition([H('drop'), H('hop'), H('capped'), L('hop'), H('drop')], m), []);
+  assert.deepEqual(checkComposition([H('drop'), H('hop'), H('capped'), H('drop'), L('hop'), H('capped')], m), ['hard-run']);
 });
 
-test('数と種類が偏らない', () => {
-  const hard = new Set();
-  const relief = new Set();
-  const kinds = new Set();
-  for (let seed = 1; seed <= 2000; seed++) {
-    const plan = R.planSections(R.makeRng(seed), R.MODES.extreme);
-    hard.add(plan.filter((x) => x.tier === 'hard').length);
-    relief.add(plan.filter((x) => x.tier === 'relief').length);
-    plan.forEach((x) => kinds.add(x.kind));
-  }
-  assert.deepEqual([...hard].sort(), [3, 4, 5]);
-  assert.deepEqual([...relief].sort(), [1, 2]);
-  assert.deepEqual([...kinds].sort(), ['capped', 'drop', 'gate', 'hop', 'roomy']);
+test('tierOf は難易度の幅の帯から段階を決める', () => {
+  assert.equal(R.tierOf(3, R.MODES.hard), 'hard');
+  assert.equal(R.tierOf(5, R.MODES.hard), 'hard');
+  assert.equal(R.tierOf(5, R.MODES.extreme), 'relief');
+  assert.equal(R.tierOf(3, R.MODES.extreme), 'hard');
+  assert.equal(R.tierOf(9, R.MODES.extreme), null);
+  assert.equal(R.tierOf(7, R.MODES.hard), null);
+  assert.equal(R.tierOf(11, R.MODES.hard), 'relief');
 });
+
+const turnKinds = Object.keys(R.SECTIONS).filter((k) => R.SECTIONS[k].turn);
+
+for (const mode of ['hard', 'extreme']) {
+  const m = R.MODES[mode];
+  const plans = [];
+  for (let seed = 1; seed <= 2000; seed++) plans.push(R.planSections(R.makeRng(seed), m));
+
+  test(`${mode}: 並びはいつも規則を満たし、折り返し専用の型を含まない`, () => {
+    plans.forEach((plan, i) => {
+      assert.deepEqual(checkComposition(plan, { ...m, maxTurns: 0 }), [], `seed ${i + 1}`);
+      assert.ok(plan.every((x) => !turnKinds.includes(x.kind)), `seed ${i + 1}`);
+      // 種類はその段階の変形を持つ
+      assert.ok(plan.every((x) => R.variantsFor(x.kind, x.tier, m).length > 0), `seed ${i + 1}`);
+    });
+  });
+
+  test(`${mode}: 数と種類が偏らない`, () => {
+    const hard = new Set();
+    const relief = new Set();
+    const kinds = { hard: new Set(), relief: new Set() };
+    plans.forEach((plan) => {
+      hard.add(plan.filter((x) => x.tier === 'hard').length);
+      relief.add(plan.filter((x) => x.tier === 'relief').length);
+      plan.forEach((x) => kinds[x.tier].add(x.kind));
+    });
+    const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+    assert.deepEqual([...hard].sort(), range(m.hard[0], m.hard[1]));
+    assert.deepEqual([...relief].sort(), range(m.relief[0], m.relief[1]));
+    const expect = {
+      hard: { hard: ['capped', 'drop', 'hop'], relief: ['gate', 'roomy'] },
+      extreme: { hard: ['capped', 'drop', 'hop'], relief: ['hop'] },
+    }[mode];
+    assert.deepEqual([...kinds.hard].sort(), expect.hard);
+    assert.deepEqual([...kinds.relief].sort(), expect.relief);
+  });
+}

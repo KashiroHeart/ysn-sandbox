@@ -132,18 +132,19 @@ function hypercubeFails(stage, plan, r, dir) {
   return fails;
 }
 
-// 区間の並びが設計書 7 章の規則を破っていれば、その名前を返す（空なら規則どおり）
-function checkComposition(list) {
+// 区間の並びが難易度 m の規則を破っていれば、その名前を返す（空なら規則どおり）。
+// 数は m.hard・m.relief の範囲、難配置は m.run 個まで続けてよく、折り返し専用の型（turn）は m.maxTurns 個まで
+function checkComposition(list, m) {
   const bad = new Set();
   const hard = list.filter((x) => x.tier === 'hard').length;
   const relief = list.filter((x) => x.tier === 'relief').length;
-  if (hard < 3 || hard > 5) bad.add('hard-count');
-  if (relief < 1 || relief > 2) bad.add('relief-count');
+  if (hard < m.hard[0] || hard > m.hard[1]) bad.add('hard-count');
+  if (relief < m.relief[0] || relief > m.relief[1]) bad.add('relief-count');
   if (!list.length || list[list.length - 1].tier !== 'hard') bad.add('last-not-hard');
-  if (list.filter((x) => x.kind === 'overhang').length > 1) bad.add('overhang-count');
+  if (list.filter((x) => R.SECTIONS[x.kind] && R.SECTIONS[x.kind].turn).length > m.maxTurns) bad.add('turn-count');
   for (let i = 1; i < list.length; i++) {
     if (list[i].tier === 'relief' && list[i - 1].tier === 'relief') bad.add('relief-run');
-    if (i >= 2 && [0, 1, 2].every((d) => list[i - d].tier === 'hard')) bad.add('hard-run');
+    if (i >= m.run && Array.from({ length: m.run + 1 }, (_, d) => list[i - d].tier).every((t) => t === 'hard')) bad.add('hard-run');
     if (list[i].kind === list[i - 1].kind) bad.add('same-kind');
   }
   return [...bad];

@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { R, stageFromRows, mirrorRows, hypercubeFails } = require('./helpers.js');
 
-// 右向きの台本。幅の下限 r（難配置 1、癒し区間 4）の範囲を全部試す
+// 右向きの台本。幅の下限 r（型の幅から出す）の範囲を全部試す
 const PLANS = {
   drop: [[43, 5]],
   hop: [[37, 5], [40, 7], [44, 13]],
@@ -19,9 +19,18 @@ const each = (fn) => Object.entries(R.SECTIONS).forEach(([kind, k]) => k.variant
 // 記号 ch の位置の一覧
 const cellsOf = (rows, ch) => rows.flatMap((line, r) => [...line].flatMap((x, c) => (x === ch ? [{ c, r }] : [])));
 
-test('種類と変形の数は台本の表と合う', () => {
+// 幅の下限 r（幅 = 2r+1）。型が持つ実測の幅から出す
+const radius = (k, i) => (k.widths[i] - 1) / 2;
+
+test('種類と変形の数は台本の表と合い、変形ごとに奇数の幅を持つ', () => {
   assert.deepEqual(Object.keys(R.SECTIONS).sort(), Object.keys(PLANS).sort());
-  for (const kind of Object.keys(PLANS)) assert.equal(R.SECTIONS[kind].variants.length, PLANS[kind].length, kind);
+  for (const kind of Object.keys(PLANS)) {
+    const k = R.SECTIONS[kind];
+    assert.equal(k.variants.length, PLANS[kind].length, kind);
+    assert.equal(k.widths.length, k.variants.length, kind);
+    assert.ok(k.widths.every((w) => Number.isInteger(w) && w % 2 === 1), kind);
+    assert.equal(k.tier, undefined, `${kind} は tier を持たない`);
+  }
 });
 
 test('型の行は幅がそろい、記号の決まりを満たす', () => each((kind, k, rows, i) => {
@@ -40,7 +49,8 @@ test('型の行は幅がそろい、記号の決まりを満たす', () => each(
   assert.equal(cellsOf(rows, 'G').length, 1, `${name} G`);
   assert.equal(rows[s[0].r + 1][s[0].c], 'E', `${name} S の真下は E`);
   const body = cellsOf(rows, 'o');
-  if (k.tier === 'hard') assert.ok(body.length > 0, `${name} 本体`);
+  // どちらかの難易度で難配置になる変形（幅 3〜5）には本体があり、癒し区間にしかならない変形（幅 7 以上）には無い
+  if (k.widths[i] <= 5) assert.ok(body.length > 0, `${name} 本体`);
   else assert.equal(body.length, 0, `${name} 癒し区間に本体はない`);
   for (const { c, r } of body) {
     for (let dr = -1; dr <= 1; dr++) {
@@ -102,7 +112,7 @@ test('型のすぐ外に菱型が 1 つ来ても、幅の下限と出口まで�
     const name = `${kind}[${i}] 菱型 (${cell.c},${cell.r})`;
     const s = stageFromRows(rows, ox, oy);
     s.grid[(oy + cell.r) * R.COLS + ox + cell.c] = R.DIAMOND;
-    assert.equal(hypercubeFails(s, PLANS[kind][i], k.tier === 'hard' ? 1 : 4, 1), 0, `${name} 幅`);
+    assert.equal(hypercubeFails(s, PLANS[kind][i], radius(k, i), 1), 0, `${name} 幅`);
     const exit = toExit(null).goal;
     if (cell.c + ox === exit.c && cell.r + oy === exit.r) continue; // ゴールのマスそのものは除く
     assert.equal(R.solve(toExit(cell)), exitPresses, `${name} 出口まで`);
@@ -118,8 +128,8 @@ test('各型は左右どちら向きでも、中央でも端でも、クリア�
       const ox = !edge ? Math.floor((R.COLS - w) / 2) : dir > 0 ? 0 : R.COLS - w;
       const s = stageFromRows(rr, ox, 6);
       assert.ok(Number.isFinite(R.solve(s)), `${name} クリアできる`);
-      if (k.tier === 'hard') assert.equal(R.solve(stageFromRows(rr, ox, 6, { cut: true })), Infinity, `${name} 抜け道がない`);
-      assert.equal(hypercubeFails(s, PLANS[kind][i], k.tier === 'hard' ? 1 : 4, dir), 0, `${name} 幅`);
+      if (k.widths[i] <= 5) assert.equal(R.solve(stageFromRows(rr, ox, 6, { cut: true })), Infinity, `${name} 抜け道がない`);
+      assert.equal(hypercubeFails(s, PLANS[kind][i], radius(k, i), dir), 0, `${name} 幅`);
     }
   }
 }));
