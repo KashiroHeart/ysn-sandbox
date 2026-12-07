@@ -35,10 +35,10 @@ test('Hard には鍵も鍵穴も無い', () => {
   });
 });
 
-test('Extreme の鍵は 3 個まで、折り返しの数を超えない', () => {
+test('Extreme の鍵は上限（MODES.extreme.keys）まで、折り返しの数を超えない', () => {
   extreme.forEach((s) => {
     assert.ok(Array.isArray(s.turns));
-    assert.ok(R.keysOf(s).length <= Math.min(3, s.turns.length), `${R.keysOf(s).length} keys, ${s.turns.length} turns`);
+    assert.ok(R.keysOf(s).length <= Math.min(R.MODES.extreme.keys, s.turns.length), `${R.keysOf(s).length} keys, ${s.turns.length} turns`);
   });
 });
 

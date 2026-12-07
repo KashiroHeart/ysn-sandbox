@@ -178,7 +178,7 @@
     turnRate: 0.25,                   // 今までの Extreme でネズミ返しが 1/3 前後のステージに出た値
     maxTurns: 1,
     special: true,
-    keys: 3,
+    keys: 1,                          // 鍵 1 個ごとに到達判定の状態が 2 倍ほどに増える（2 個で 1 候補 9〜10 秒）。生成時間の基準に合わせた値
   };
 
   // 幅 width の変形が、難易度 m でどの段階になるか（どちらでもなければ null）
@@ -1126,6 +1126,8 @@
     const full = (1 << keys.length) - 1;
     const p = resetPlayer(stage, {});
     const extra = keys.length > 0 || p.mv.length > 0;
+    // 動く足場が無く鍵が 15 個までなら、取った鍵のビットを数値のキーに足す（base は 2^37 未満なので 2^52 未満に収まる）
+    const numeric = p.mv.length === 0 && keys.length <= 15;
     // 足場全体の状態（p.mv の中身）に番号を振る。nextMid[mid * 2 + (open ? 1 : 0)] に 1 tick 後の番号を覚える
     const ids = new Map();   // p.mv を文字列にしたもの → 番号
     const configs = [];      // 番号 → Int32Array
@@ -1143,7 +1145,7 @@
     const add = (h, t, m) => {
       if (!(p.vy < -JUMP_RELEASE_MIN)) h = 0; // 押し続けて意味があるのは上昇中だけ
       const base = key(p.x, p.y, p.vy, p.jumps, h, p.grounded);
-      const k = extra ? `${base}:${p.got}:${mid}` : base;
+      const k = !extra ? base : numeric ? base * 32768 + p.got : `${base}:${p.got}:${mid}`;
       if (cuts) {
         // 同じ状態を、触れた難配置がその一部だけのビットですでに見ていれば、その先も見たことになる
         const list = seen.get(k);
