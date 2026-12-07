@@ -15,7 +15,7 @@ const skip = (a, b) => {
     '....' + 'o'.repeat(w - 6) + '..',
     'S...' + 'o'.repeat(w - 6) + '.G',
     row((c) => (c < 4 ? 'E' : c >= w - 4 ? 'X' : mid(c) ? '=' : 'o')),
-    row((c) => (c < 3 || c >= w - 3 || mid(c) ? '-' : '.')),
+    row((c) => (c < 3 || c >= w - 3 ? '-' : '.')),
   ];
 };
 
@@ -62,7 +62,7 @@ module.exports = [
       '--=ooooooo...',
       '--=ooooooo..G',
       '--=oooooooXXX',
-      '--=.....#----',
+      '--=.....#..--',
     ],
     grid: GRIDS.one,
     note: '縦穴を落ちながら、空中ジャンプで右の横穴（高さ 3）へ入る',
@@ -72,7 +72,7 @@ module.exports = [
     intent: 'hard',
     turn: false,
     rows: [
-      '---##########-',
+      '--.##########-',
       '...oooooooo...',
       'S..oooooooo..G',
       'EEEEoooooooXXX',
@@ -92,7 +92,7 @@ module.exports = [
       '....oooooooooo..',
       'S...oooooooooo.G',
       'EEEEoo=ooo=oXXXX',
-      '---...-...-..---',
+      '---...........--',
     ],
     grid: GRIDS.two,
     note: '天井の下で、1 マスの柱を踏み台にして 2 回跳ぶ（柱の上では止まらない）',
