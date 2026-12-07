@@ -1,4 +1,4 @@
-// 区間の型の幅を探索で測り、段階の範囲（難配置 3〜5 tick、癒し区間 9〜11 tick）に入っているかを表示する。
+// 区間の型の幅を探索で測り、型が持つ幅（SECTIONS[kind].widths）と合うか、Hard / Extreme のどの段階に入るかを表示する。
 // テストではなく手で走らせる（数分かかる）: node tests/17/windows-slow.js
 // 幅: 型を空のステージの中央に右向きで置き、着地場所から右を押し続ける。押す時期・離す時期・2 回目・切り返しを
 // それぞれ独立に ±r tick ずらしても必ずクリアできる最大の r を求め、2r+1 とする。
@@ -6,7 +6,6 @@
 
 const { R, stageFromRows, runPlan } = require('./helpers.js');
 
-const BANDS = { hard: [3, 5], relief: [9, 11] };
 const range = (a, b, step = 1) => {
   const out = [];
   for (let x = a; x <= b; x += step) out.push(x);
@@ -70,10 +69,10 @@ for (const [kind, k] of Object.entries(R.SECTIONS)) {
     const presses = R.solve(stageFromRows(rows, 0, 6));
     const grid = k.turn ? GRID_TURN : presses >= 2 ? GRID_2 : GRID_1;
     const { width, center } = measure(rows, grid);
-    const [lo, hi] = BANDS[k.tier];
-    const inBand = width >= lo && width <= hi;
-    if (!inBand) bad++;
-    console.log(`${`${kind}[${i}]`.padEnd(12)} ${k.tier.padEnd(6)} width ${String(width).padStart(2)} (${lo}-${hi}) ${inBand ? 'ok' : 'OUT'}  plan ${JSON.stringify(center)}`);
+    const tiers = ['hard', 'extreme'].map((mode) => `${mode} ${R.tierOf(width, R.MODES[mode]) || '-'}`).join(', ');
+    const same = width === k.widths[i];
+    if (!same) bad++;
+    console.log(`${`${kind}[${i}]`.padEnd(12)} width ${String(width).padStart(2)} (stored ${k.widths[i]}) ${same ? 'ok' : 'DIFF'}  ${tiers}  plan ${JSON.stringify(center)}`);
   });
 }
 process.exitCode = bad ? 1 : 0;

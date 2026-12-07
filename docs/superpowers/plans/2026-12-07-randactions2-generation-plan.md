@@ -119,14 +119,14 @@ Run: `node tests/17/make-snapshot.js`。`regression.test.js` を `assert.deepEqu
 | 項目 | Hard | Extreme |
 |---|---|---|
 | `bands` | `{ hard: [3, 5], relief: [9, 11] }` | `{ hard: [3, 3], relief: [5, 7] }` |
-| `hard` / `relief` / `run` | `[3, 5]` / `[1, 2]` / `2` | `[4, 6]` / `[1, 2]` / `3` |
+| `hard` / `relief` / `run` | `[3, 5]` / `[1, 2]` / `2` | `[3, 5]` / `[1, 2]` / `3`（ユーザー了承。設計書 15 章） |
 | `turnRate` / `maxTurns` | `0` / `0` | `0.25` / `1`（今の `overhangRate`） |
 | `special` / `keys` | `false` / `0` | `true` / `3` |
 | そのほか | 今の `MODES.extreme` の値 | 今の `MODES.extreme` の値 |
 
 - [ ] **Step 1: 失敗するテストを書く**
 
-- `plan.test.js`: 2000 シードで `planSections(rng, MODES.hard)` と `planSections(rng, MODES.extreme)` が `checkComposition(plan, m)` を満たし、折り返し専用の型を含まない。Hard の種類の集合は `['capped', 'drop', 'gate', 'hop', 'roomy']`、難配置の数の集合は `[3, 4, 5]`。Extreme は難配置の数の集合が `[4, 5, 6]`、癒し区間の種類が `['hop']`（今の型のうち幅 5〜7 は hop の g=4 だけ）。`checkComposition` の既存の表のテストは `MODES.hard` を渡す形にし、`run: 3` のとき難配置 3 連続を許し 4 連続を `hard-run` にするケースを足す。
+- `plan.test.js`: 2000 シードで `planSections(rng, MODES.hard)` と `planSections(rng, MODES.extreme)` が `checkComposition(plan, m)` を満たし、折り返し専用の型を含まない。Hard の種類の集合は `['capped', 'drop', 'gate', 'hop', 'roomy']`、難配置の数の集合は `[3, 4, 5]`。Extreme は難配置の数の集合が `[3, 4, 5]`、癒し区間の種類が `['hop']`（今の型のうち幅 5〜7 は hop の g=4 だけ）。`checkComposition` の既存の表のテストは `MODES.hard` を渡す形にし、`run: 3` のとき難配置 3 連続を許し 4 連続を `hard-run` にするケースを足す。
 - `tierOf` のテスト（`plan.test.js` に）: `tierOf(5, MODES.hard) === 'hard'`、`tierOf(5, MODES.extreme) === 'relief'`、`tierOf(9, MODES.extreme) === null`、`tierOf(7, MODES.hard) === null`。
 - `build-sections.test.js`: 今の `build-extreme.test.js` の 4 つのテストを、Hard と Extreme それぞれ 400 シードで回す。「ネズミ返しだけが向きを変える」は「`turn` の型だけが向きを変える」にし、Hard には `turn` の型が出ないことも確かめる。置いた区間の変形の幅が `tierOf(width, m) === section.tier` を満たすことも確かめる。
 - `generate-sections.test.js`: 今の `extreme.test.js` の 2 つのテストを Hard と Extreme の両方で。Hard も `valid === true`（シード 1, 2、`budgetMs: Infinity`）。
@@ -366,7 +366,7 @@ Run: `node tests/17/stats.js hard 30` と `node tests/17/stats.js extreme 30`。
 
 - [ ] **Step 2: 満たさなければ調整する**
 
-相談なしに動かしてよいのは、設計書 7 章の範囲の区間の数（Extreme の難配置の下限は 4 以上、続けられる数は 3 以上）、鍵の上限、状態数の上限（`solveCuts` の `maxStates`）、候補数（`maxTries`）、時間の上限（`budgetMs`。25 秒の基準の内側で）、寄り道・飾りの量、`turnRate`・`maxTurns`。これで満たせなければ、数値を添えてユーザーに相談して止まる。
+相談なしに動かしてよいのは、設計書 7 章の範囲の区間の数（Extreme の難配置の下限は 3 以上、続けられる数は 3 以上）、鍵の上限、状態数の上限（`solveCuts` の `maxStates`）、候補数（`maxTries`）、時間の上限（`budgetMs`。25 秒の基準の内側で）、寄り道・飾りの量、`turnRate`・`maxTurns`。これで満たせなければ、数値を添えてユーザーに相談して止まる。
 
 - [ ] **Step 3: 全体のテストと画面の確認**
 
