@@ -33,7 +33,7 @@ const median = sorted[Math.floor((sorted.length - 1) / 2)];
 const max = sorted[sorted.length - 1];
 const valid = rows.filter((r) => r.valid).length;
 // 難配置に使える種類（折り返し専用の型を含む）ごとに、それが出たステージの割合
-const hardKinds = Object.keys(R.SECTIONS).filter((k) => R.variantsFor(k, 'hard', m).length > 0);
+const hardKinds = Object.keys(R.SECTIONS).filter((k) => R.variantsFor(k, 'hard', m).length > 0 && !(R.SECTIONS[k].turn && m.maxTurns === 0));
 const kinds = {};
 for (const kind of hardKinds) kinds[kind] = pct(rows.filter((r) => r.kinds.includes(kind)).length);
 const count = (k) => rows.reduce((o, r) => ({ ...o, [r[k]]: (o[r[k]] || 0) + 1 }), {});
