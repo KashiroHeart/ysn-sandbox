@@ -1,7 +1,7 @@
 // #17 Randactions 2
 // 自機（▲）を動かしてゴール（●）を目指すアクションゲーム。ステージは開始のたびにランダムで作る。
 // 物理・ステージ生成・到達判定は core.js、難易度つきの生成は worker.js（別スレッド）にある。ここは画面と入力。
-// 難易度は Easy / Hard / Extreme。Extreme は生成に時間がかかるので、Easy / Hard とは別の Worker で作る。
+// 難易度は Easy / Hard / Extreme。Hard / Extreme は生成に時間がかかるので、難易度ごとに別の Worker で作る。
 // Custom Mode は自分で作ったステージを遊ぶ。データ・編集の規則・コードは custom.js にある。
 // 編集画面の Test play はテスト開始位置（無ければスタート）から始め、ミス・クリアで FLASH_MS 後に編集画面へ自動で戻る。
 // プレイ中の Esc と左下のボタンは、難易度・メニューの Play ではポーズ（Resume / Back to title / Back to menu）を開き、
@@ -138,10 +138,10 @@
 
   // ---------- ステージの用意 ----------
   // 難易度ごとに 1 つずつ worker.js で先回りして作っておき、ボタンを押したらすぐ始める。
-  // Extreme は作るのに時間がかかるので別の Worker で作り、Easy / Hard の用意を待たせない。
+  // Hard / Extreme は作るのに時間がかかるので、難易度ごとに別の Worker で作り、ほかの難易度の用意を待たせない。
   // 間に合っていなければボタンを「Generating…」にして待つ。Worker が使えなければ押してからこのスレッドで作る
   const MODE_LIST = ['easy', 'hard', 'extreme'];
-  const GROUP = { easy: 0, hard: 0, extreme: 1 }; // 難易度ごとに使う Worker の番号
+  const GROUP = { easy: 0, hard: 1, extreme: 2 }; // 難易度ごとに使う Worker の番号
   const ready = {};
   const pending = {};
   MODE_LIST.forEach((mode) => {
@@ -149,7 +149,7 @@
     pending[mode] = false;
   });
   let waitingFor = null; // ボタンを押して用意を待っている難易度
-  const workers = [null, null];
+  const workers = [null, null, null];
 
   function prepare(mode) {
     const worker = workers[GROUP[mode]];
