@@ -367,6 +367,7 @@
     const keep = new Uint8Array(COLS * ROWS);
     const plats = [];    // 経路の足場
     const sections = []; // 置いた区間（Hard / Extreme だけが使う）
+    const turns = [];    // 経路が向きを変えた場所 { c, r（鍵を置くマス）, section（折り返し専用の型の出口なら、その区間） }
     const inside = (c, r) => c >= 0 && c < COLS && r >= 0 && r < ROWS;
     const free = (c, r) => inside(c, r) && grid[r * COLS + c] === EMPTY && !keep[r * COLS + c];
     const rowFree = (c, r, len) => {
@@ -474,16 +475,17 @@
     };
 
     // 途中まで作った状態を覚えておき、うまくいかなかったら戻す
-    const snapshot = () => ({ grid: grid.slice(), keep: keep.slice(), plats: plats.length, sections: sections.length });
+    const snapshot = () => ({ grid: grid.slice(), keep: keep.slice(), plats: plats.length, sections: sections.length, turns: turns.length });
     const restore = (s) => {
       grid.set(s.grid);
       keep.set(s.keep);
       plats.length = s.plats;
+      turns.length = s.turns;
       sections.length = s.sections;
     };
 
     return {
-      rng, grid, keep, plats, sections,
+      rng, grid, keep, plats, sections, turns,
       int, pick, inside, free, rowFree, eachCell, mark, occupied, fillRow, addPlat,
       linkZones, nextPlat, placeSection, snapshot, restore,
     };
@@ -606,7 +608,7 @@
   // 抜け道がないかは solveCuts で確かめる
   function buildSections(rng, m) {
     const b = makeBuilder(rng);
-    const { grid, int } = b;
+    const { grid, keep, int } = b;
     const plan = planSections(rng, m);
     const wantTurn = rng() < m.turnRate;
     const turnKinds = Object.keys(SECTIONS).filter((k) => SECTIONS[k].turn && variantsFor(k, 'hard', m).length > 0);
@@ -647,13 +649,18 @@
         if (links >= m.links[0]) {
           for (const dd of [d, -d]) {
             const placed = tryKind(p, dd, item.kind, item.tier);
-            if (placed) return placed;
+            if (placed) {
+              if (dd !== d) b.turns.push(turnAt(p, d)); // 後ろ向きに置いた = p で折り返した
+              return placed;
+            }
             // 次の難配置が置けないときは、代わりに折り返し専用の型を試す（maxTurns 回まで）
             if (dd === d && item.tier === 'hard' && wantTurn && turnsUsed < m.maxTurns) {
               for (const kind of shuffled(turnKinds)) {
                 const turn = tryKind(p, d, kind, 'hard');
                 if (turn) {
                   turnsUsed++;
+                  const { section, exit } = turn;
+                  b.turns.push({ ...turnAt(exit, section.dir), section });
                   return turn;
                 }
               }
@@ -663,6 +670,7 @@
         if (links >= m.links[1]) return null;
         let st = b.nextPlat(p, d, m);
         if (!st) {
+          b.turns.push(turnAt(p, d)); // 壁に当たって p で折り返した
           d = -d;
           st = b.nextPlat(p, d, m);
         }
@@ -672,6 +680,8 @@
         p = st.plat;
       }
     };
+    // dir の向きに進んできて、足場 p で向きを変えるときに鍵を置くマス（来た向きの側の端の 1 つ上）
+    const turnAt = (p, dir) => ({ c: dir > 0 ? p.c + p.len - 1 : p.c, r: p.r - 1 });
 
     let dir = fromLeft ? 1 : -1;
     let prev = first;
@@ -706,8 +716,35 @@
     const start = { c: first.c + int(0, first.len - 1), r: first.r - 1 };
     b.mark([start.c - 2, start.r - 2, start.c + 2, start.r]); // 開始直後に菱型が触れないように
 
+    // 鍵（チェックポイント）。折り返した場所に m.keys 個まで置き、すべて取るまでゴールに触れられないよう鍵穴で囲む。
+    // 最後の区間が折り返し専用の型なら、その出口はゴールの足場なので数えない
+    const seen = new Set();
+    const turns = b.turns.filter((t) => {
+      const i = t.r * COLS + t.c;
+      if (t.section === last || seen.has(i)) return false;
+      seen.add(i);
+      return true;
+    }).map(({ c, r }) => ({ c, r }));
+    let keys = 0;
+    for (const t of shuffled(turns)) {
+      if (keys >= m.keys) break;
+      const i = t.r * COLS + t.c;
+      if (!b.inside(t.c, t.r) || grid[i] !== EMPTY) continue;
+      grid[i] = KEY;
+      b.mark([t.c, t.r, t.c, t.r]);
+      keys++;
+    }
+    if (keys > 0) {
+      b.eachCell(goal.c - 1, goal.r - 1, goal.c + 1, goal.r + 1, (i) => {
+        if (grid[i] === EMPTY) {
+          grid[i] = KEYHOLE;
+          keep[i] = 1;
+        }
+      });
+    }
+
     decorate(b, m);
-    return { cols: COLS, rows: ROWS, grid, start, goal, sections };
+    return { cols: COLS, rows: ROWS, grid, start, goal, sections, turns };
   }
 
   // 生成が続けて失敗したとき用（実際にはまず使われない）

@@ -11,6 +11,18 @@ if (!R.MODES[MODE] || !R.MODES[MODE].sectioned) {
 }
 const m = R.MODES[MODE];
 const N = Number(process.argv[3]) || 30;
+// 鍵のあるステージで、ゴールの 8 近傍に空きが無いか
+function enclosed(s) {
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      const c = s.goal.c + dc;
+      const r = s.goal.r + dr;
+      if ((dc || dr) && c >= 0 && c < R.COLS && r >= 0 && r < R.ROWS && s.grid[r * R.COLS + c] === R.EMPTY) return false;
+    }
+  }
+  return true;
+}
+
 const rows = [];
 for (let seed = 1; seed <= N; seed++) {
   const t0 = Date.now();
@@ -22,9 +34,12 @@ for (let seed = 1; seed <= N; seed++) {
     kinds: sections.map((x) => x.kind),
     hard: sections.filter((x) => x.tier === 'hard').length,
     relief: sections.filter((x) => x.tier === 'relief').length,
+    turns: (s.turns || []).length,
+    keys: R.keysOf(s).length,
+    enclosed: enclosed(s),
   };
   rows.push(row);
-  console.log(`seed ${String(seed).padStart(3)}  ${String(ms).padStart(6)}ms  valid ${String(row.valid).padEnd(5)}  tries ${String(row.tries).padStart(2)}  presses ${String(row.presses).padStart(3)}  ${sections.map((x) => `${x.tier[0]}:${x.kind}`).join(' ')}`);
+  console.log(`seed ${String(seed).padStart(3)}  ${String(ms).padStart(6)}ms  valid ${String(row.valid).padEnd(5)}  tries ${String(row.tries).padStart(2)}  presses ${String(row.presses).padStart(3)}  keys ${row.keys}/${row.turns}  ${sections.map((x) => `${x.tier[0]}:${x.kind}`).join(' ')}`);
 }
 
 const pct = (n) => Math.round((100 * n) / rows.length);
@@ -42,11 +57,18 @@ console.log('');
 console.log(`${MODE}: valid ${valid}/${rows.length} (${pct(valid)}%)  ms median ${median} max ${max}`);
 console.log(`hard kinds (% of stages) ${JSON.stringify(kinds)}`);
 console.log(`hard counts ${JSON.stringify(count('hard'))}  relief counts ${JSON.stringify(count('relief'))}`);
+const turned = rows.filter((r) => r.turns > 0);
+const keyed = rows.filter((r) => r.keys > 0);
+if (m.keys > 0) {
+  console.log(`keys ${JSON.stringify(count('keys'))}  turned stages with keys ${turned.filter((r) => r.keys > 0).length}/${turned.length}  keyed stages enclosed ${keyed.filter((r) => r.enclosed).length}/${keyed.length}`);
+}
 
 const fails = [];
 if (pct(valid) < 90) fails.push('valid < 90%');
 if (median > 10000) fails.push('median > 10000ms');
 if (max > 25000) fails.push('max > 25000ms');
 for (const [kind, p] of Object.entries(kinds)) if (p < 15) fails.push(`${kind} < 15%`);
+if (m.keys > 0 && turned.some((r) => r.keys === 0)) fails.push('turned stage without keys');
+if (keyed.some((r) => !r.enclosed)) fails.push('goal not enclosed');
 console.log(fails.length ? `NOT MET: ${fails.join(', ')}` : 'all criteria met');
 process.exitCode = fails.length ? 1 : 0;
