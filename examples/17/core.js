@@ -97,11 +97,12 @@
   const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
   // ---------- 難易度 ----------
-  // Easy / Hard は「クリアに必要なジャンプ（スペースの押下。2 段目も 1 回）の最少回数」で測る。
-  // 作り方を難易度ごとに変えて狙った難しさに寄せ、到達判定（solve）で範囲に入ったものを採る。
-  // Extreme は区間の型とその並びで難しさを作る（MODES.extreme・SECTIONS）。
+  // Easy は「クリアに必要なジャンプ（スペースの押下。2 段目も 1 回）の最少回数」で測る。
+  // 足場のつなぎ方で狙った難しさに寄せ、到達判定（solve）で範囲に入ったものを採る（buildStage）。
+  // Hard / Extreme は区間の型とその並びで難しさを作る（sectioned。MODES.hard・MODES.extreme・SECTIONS）。
+  // demo はタイトルの背景に流すだけのステージ（demoStage）。
   const MODES = {
-    easy: {
+    demo: {
       plats: [5, 7],          // 経路の足場数（目標）。最小値に届かなければ作り直す
       turn: false,            // 壁に当たっても折り返さない（端から端へ）
       firstRow: [8, ROWS - 2],
@@ -118,7 +119,7 @@
       nearPath: 0,            // 菱型を経路の空間のすぐ外に置く割合
       presses: [2, 4],        // 採る範囲
     },
-    hard: {
+    easy: {
       plats: [9, 12],
       minPlats: 8,
       turn: true,
@@ -137,14 +138,15 @@
       presses: [6, Infinity],
     },
   };
-  // Extreme は押下回数ではなく、区間の型（SECTIONS）とその並びで難しさを作る。骨組み（普通の足場のつなぎ方）は Hard と同じ。
+  // Hard / Extreme は押下回数ではなく、区間の型（SECTIONS）とその並びで難しさを作る。骨組み（普通の足場のつなぎ方）は Easy と同じ。
   // 区間は難配置 3〜5 個・癒し区間 1〜2 個。到達判定（solveCuts）で、クリアできて難配置を飛ばせないものを採る
   MODES.extreme = {
+    sectioned: true,
     firstRow: [18, ROWS - 2],         // 下の方から始めて、折り返しながら上へ積む
     firstLen: [2, 3],
-    stepDy: MODES.hard.stepDy,
-    gap: MODES.hard.gap,
-    len: MODES.hard.len,
+    stepDy: MODES.easy.stepDy,
+    gap: MODES.easy.gap,
+    len: MODES.easy.len,
     links: [0, 4],                    // 区間の前にはさむ普通の足場の数（区間が置けるまで足す。入口へのジャンプとは別）
     attempts: 30,                     // 区間 1 つにつき、普通の足場のつなぎ方を何通り試すか
     hard: [3, 5],
@@ -158,6 +160,7 @@
     maxTries: 12,                     // 検証まで進める候補の数
     budgetMs: 20000,
   };
+  MODES.hard = { ...MODES.extreme }; // 仮。区間の型の段階を難易度ごとに分けるまで、Extreme と同じ
 
   // ---------- 区間の型 ----------
   // Extreme の経路に組み込む、動ける範囲を絞った地形。右向き（左から入って右へ抜ける）で書き、左向きは左右を反転して使う。
@@ -1133,7 +1136,7 @@
   // Extreme は buildExtreme の候補を solveCuts で確かめ、クリアできて難配置を飛ばせないもの（valid）を返す。
   function generateStage(mode, seed, opt = {}) {
     const m = MODES[mode];
-    const extreme = mode === 'extreme';
+    const sectioned = !!m.sectioned;
     const maxTries = opt.maxTries ?? m.maxTries ?? 30;
     const budgetMs = opt.budgetMs ?? m.budgetMs ?? 2000;
     const rng = makeRng(seed);
@@ -1143,7 +1146,7 @@
     let tries = 0;
     for (let built = 0; built < 2000 && tries < maxTries; built++) {
       if (tries > 0 && now() - t0 > budgetMs) break;
-      if (extreme) {
+      if (sectioned) {
         // Extreme はクリアできて、抜け道のある難配置が最も少ないもの（0 個になったらそこで決める）を採る
         const s = buildExtreme(rng, m);
         if (!s) continue;
@@ -1175,7 +1178,7 @@
       if (d === 0) break;
     }
     const stage = best || Object.assign(fallbackStage(), { presses: null });
-    if (extreme) stage.valid = !!best && bestD === 0; // 条件を満たす候補が無ければ、抜け道の最も少ないもの
+    if (sectioned) stage.valid = !!best && bestD === 0; // 条件を満たす候補が無ければ、抜け道の最も少ないもの
     stage.mode = mode;
     stage.tries = tries;
     stage.ms = Math.round(now() - t0);
@@ -1186,7 +1189,7 @@
   function demoStage(seed) {
     const rng = makeRng(seed);
     for (let i = 0; i < 200; i++) {
-      const s = buildStage(rng, MODES.easy);
+      const s = buildStage(rng, MODES.demo);
       if (s) return s;
     }
     return fallbackStage();

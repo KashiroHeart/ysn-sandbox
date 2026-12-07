@@ -20,10 +20,10 @@ function hashGrid(grid) {
 
 const pick = (s) => ({ hash: hashGrid(s.grid), start: s.start, goal: s.goal });
 
-// Easy / Hard の生成結果の基準値。時間で結果が変わらないよう generateStage は時間の上限を外す
+// Easy とデモ（buildStage を使うもの）の生成結果の基準値。時間で結果が変わらないよう generateStage は時間の上限を外す
 function snapshot() {
   const out = { build: {}, generate: {} };
-  for (const mode of ['easy', 'hard']) {
+  for (const mode of ['demo', 'easy']) {
     out.build[mode] = {};
     for (let seed = 1; seed <= 10; seed++) {
       const rng = R.makeRng(seed);
@@ -34,6 +34,8 @@ function snapshot() {
       }
       out.build[mode][seed] = list;
     }
+  }
+  for (const mode of ['easy']) {
     out.generate[mode] = {};
     for (let seed = 1; seed <= 4; seed++) {
       const s = R.generateStage(mode, seed, { maxTries: 30, budgetMs: Infinity });
