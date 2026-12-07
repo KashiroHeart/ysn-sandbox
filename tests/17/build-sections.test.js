@@ -38,7 +38,8 @@ for (const mode of ['hard', 'extreme']) {
         const v = s.grid[(sec.r + lr) * R.COLS + sec.c + lc];
         const where = `${sec.kind}[${sec.variant}] (${lc},${lr}) '${ch}'`;
         if (ch in solid) assert.equal(v, solid[ch], where);
-        else assert.ok(v === R.EMPTY || v === R.GOAL, where);
+        // 空けておくマスには、ゴールと、折り返しの鍵（出口の足場の上）・ゴールを囲む鍵穴だけが来てよい
+        else assert.ok([R.EMPTY, R.GOAL, R.KEY, R.KEYHOLE].includes(v), where);
       }));
     }));
   });
