@@ -70,11 +70,11 @@ for (const mode of ['hard', 'extreme']) {
     assert.deepEqual([...relief].sort(), range(m.relief[0], m.relief[1]));
     const expect = {
       hard: {
-        hard: ['capped', 'drop', 'hop', 'notch', 'pillar', 'shaft', 'skip', 'slit', 'wall'],
+        hard: ['capped', 'drop', 'hop', 'notch', 'pillar', 'skip', 'slit', 'wall'],
         relief: ['gate', 'rise', 'roomy', 'stairs', 'wall'],
       },
       extreme: {
-        hard: ['capped', 'column', 'drop', 'hole', 'hop', 'shaft', 'skip', 'skywalk', 'slit', 'vjump'],
+        hard: ['capped', 'column', 'drop', 'hole', 'hop', 'skip', 'skywalk', 'slit', 'vjump'],
         relief: ['float', 'hop', 'hops', 'notch', 'perch', 'pillar', 'rise', 'slit', 'wall', 'window'],
       },
     }[mode];

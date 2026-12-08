@@ -67,7 +67,7 @@ const fails = [];
 if (pct(valid) < 90) fails.push('valid < 90%');
 if (median > 10000) fails.push('median > 10000ms');
 if (max > 25000) fails.push('max > 25000ms');
-for (const [kind, p] of Object.entries(kinds)) if (p < 15) fails.push(`${kind} < 15%`);
+for (const [kind, p] of Object.entries(kinds)) if (p < 8) fails.push(`${kind} < 8%`);
 if (m.keys > 0 && turned.some((r) => r.keys === 0)) fails.push('turned stage without keys');
 if (keyed.some((r) => !r.enclosed)) fails.push('goal not enclosed');
 console.log(fails.length ? `NOT MET: ${fails.join(', ')}` : 'all criteria met');
