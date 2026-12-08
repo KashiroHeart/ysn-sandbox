@@ -1,4 +1,4 @@
-// Hard / Extreme の区間の並び（planSections）と、幅から段階を決める tierOf。
+// Hard / Extreme の区間の並び（planSections）と、変形の段階を引く variantsFor。
 'use strict';
 
 const test = require('node:test');
@@ -26,14 +26,14 @@ test('checkComposition は run: 3 なら難配置 3 連続を許し、4 連続�
   assert.deepEqual(checkComposition([H('drop'), H('hop'), H('capped'), H('drop'), L('hop'), H('capped')], m), ['hard-run']);
 });
 
-test('tierOf は難易度の幅の帯から段階を決める', () => {
-  assert.equal(R.tierOf(3, R.MODES.hard), 'hard');
-  assert.equal(R.tierOf(5, R.MODES.hard), 'hard');
-  assert.equal(R.tierOf(5, R.MODES.extreme), 'relief');
-  assert.equal(R.tierOf(3, R.MODES.extreme), 'hard');
-  assert.equal(R.tierOf(9, R.MODES.extreme), null);
-  assert.equal(R.tierOf(7, R.MODES.hard), null);
-  assert.equal(R.tierOf(11, R.MODES.hard), 'relief');
+test('variantsFor は変形の tiers の、難易度の文字で段階を引く', () => {
+  assert.deepEqual(R.variantsFor('hop', 'hard', R.MODES.hard), [0, 1, 2]);
+  assert.deepEqual(R.variantsFor('hop', 'hard', R.MODES.extreme), [0, 1]);
+  assert.deepEqual(R.variantsFor('hop', 'relief', R.MODES.extreme), [2]);
+  assert.deepEqual(R.variantsFor('hole', 'hard', R.MODES.hard), []);
+  assert.deepEqual(R.variantsFor('hole', 'hard', R.MODES.extreme), [0]);
+  assert.deepEqual(R.variantsFor('gate', 'relief', R.MODES.hard), [0, 1, 2]);
+  assert.deepEqual(R.variantsFor('gate', 'relief', R.MODES.extreme), []);
 });
 
 const turnKinds = Object.keys(R.SECTIONS).filter((k) => R.SECTIONS[k].turn);
@@ -65,8 +65,11 @@ for (const mode of ['hard', 'extreme']) {
     assert.deepEqual([...hard].sort(), range(m.hard[0], m.hard[1]));
     assert.deepEqual([...relief].sort(), range(m.relief[0], m.relief[1]));
     const expect = {
-      hard: { hard: ['capped', 'drop', 'hop'], relief: ['gate', 'roomy'] },
-      extreme: { hard: ['capped', 'drop', 'hop'], relief: ['hop'] },
+      hard: { hard: ['capped', 'drop', 'hop', 'notch', 'pillar', 'shaft', 'skip'], relief: ['gate', 'roomy', 'stairs'] },
+      extreme: {
+        hard: ['capped', 'column', 'drop', 'hole', 'hop', 'shaft', 'skip'],
+        relief: ['float', 'hop', 'hops', 'notch', 'perch', 'pillar', 'window'],
+      },
     }[mode];
     assert.deepEqual([...kinds.hard].sort(), expect.hard);
     assert.deepEqual([...kinds.relief].sort(), expect.relief);

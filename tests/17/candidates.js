@@ -1,210 +1,139 @@
 // 区間の型の候補。lab.js が幅・抜け道・RA2. コードを出す。ユーザーが遊んで採ったものだけを core.js の SECTIONS に移し、ここから消す。
 // { name, intent（'hard' = 四角と菱型だけ / 'extreme' = 水・静止プラットフォームも使う）, turn（折り返し専用か）, rows（右向き）,
-//   grid（幅を測る台本の格子。helpers.js の measure）, note（意図した操作） }
+//   grid（幅を測る台本の格子。helpers.js の measure）, note（意図した操作）, hops（登る型を 1 段ずつ測る区切り。lab.js の measureHops） }
 'use strict';
 
 const { range, GRIDS } = require('./helpers.js');
 
-// skip: 低い天井の下に、穴・足場・穴を並べる（穴の幅 a・b）
-const skip = (a, b) => {
-  const w = 4 + a + 2 + b + 4;
-  const row = (f) => Array.from({ length: w }, (_, c) => f(c)).join('');
-  const mid = (c) => c === 4 + a || c === 5 + a;
-  return [
-    '---.' + '#'.repeat(w - 6) + '.-',
-    '....' + 'o'.repeat(w - 6) + '..',
-    'S...' + 'o'.repeat(w - 6) + '.G',
-    row((c) => (c < 4 ? 'E' : c >= w - 4 ? 'X' : mid(c) ? '=' : 'o')),
-    row((c) => (c < 3 || c >= w - 3 ? '-' : '.')),
-  ];
-};
+// 静止プラットフォーム n 枚の天井の下を渡る（ユーザーのサンプル図 Platform Skywalk）
+const skywalk = (n) => [
+  '..' + '#'.repeat(n + 2) + '..',
+  '..o' + 'p'.repeat(n) + 'o..',
+  '..' + 'o'.repeat(n + 2) + '..',
+  '..' + 'o'.repeat(n + 2) + '..',
+  'S.' + '#'.repeat(n + 2) + '.G',
+  'EE' + '.'.repeat(n + 2) + 'XX',
+  '--' + '.'.repeat(n + 2) + '--',
+];
 
-// 水の池: 幅 a・深さ d の池の向こう、入口より 1 段上（xr = -1）の出口へ。head は天井までの空き段数（0 = 天井なし）
-const pool = (a, d, head, xr = -1) => {
-  const w = 4 + a + 4;
-  const rows = [];
-  // 天井が無ければ、本体の上の 1 行を空けておく
-  rows.push(head ? '---.' + '#'.repeat(a) + '.---' : '---.' + '.'.repeat(a) + '.---');
-  for (let i = 0; i < (head || 4); i++) rows.push('....' + 'o'.repeat(a) + '....');
-  const stand = rows.length;
-  for (let k = 0; k <= d + 1; k++) {
-    let line = '';
-    for (let c = 0; c < w; c++) {
-      if (c < 4) line += k === 0 ? (c === 0 ? 'S' : '.') : k === 1 ? 'E' : c === 3 ? '=' : '-';
-      else if (c >= w - 4) line += k === 1 + xr ? 'X' : k < 1 + xr ? '.' : c === w - 4 ? '=' : '-';
-      else line += k === 0 ? 'o' : k <= d ? 'w' : '=';
-    }
-    rows.push(line);
-  }
-  const g = stand + xr;
-  rows[g] = rows[g].slice(0, w - 1) + 'G';
-  return rows;
-};
-
-// 穴の途中に要素（'~' 水の柱 / 'p' 静止プラットフォーム）を並べ、低い天井で跳ぶ高さを抑える。
-// gaps: 入口→要素→…→出口の間隔、head: 天井までの空き段数、xr: 出口の高さ（0 = 入口と同じ、-1 = 1 段上、1 = 1 段下）
-const across = (mids, gaps, head, xr, colH = 3) => {
-  const inner = gaps.reduce((a, b) => a + b, 0) + mids.length;
-  const w = 4 + inner + 4;
-  const at = new Map();
-  let c0 = 4;
-  mids.forEach((m, i) => { c0 += gaps[i]; at.set(c0, m); c0++; });
-  const rows = ['---.' + '#'.repeat(inner) + '.-' + '-'.repeat(w - inner - 6)];
-  for (let i = 0; i < head; i++) rows.push('....' + 'o'.repeat(inner) + '....');
-  const stand = rows.length;
-  for (let k = 0; k < colH + 2 + Math.max(0, xr); k++) {
-    let line = '';
-    for (let c = 0; c < w; c++) {
-      if (c < 4) line += k === 0 ? (c === 0 ? 'S' : '.') : k === 1 ? 'E' : c === 3 ? '.' : '-';
-      else if (c >= w - 4) line += k === 1 + xr ? 'X' : k < 1 + xr ? '.' : c === w - 4 ? '.' : '-';
-      else if (at.get(c) === 'p') line += k === 0 ? 'p' : k <= colH - 1 ? 'o' : '.';
-      else if (at.get(c) === '~') line += k <= colH ? '~' : '.';
-      else line += k <= colH - 1 + Math.max(0, xr) ? 'o' : '.';
-    }
-    rows.push(line);
-  }
-  const g = stand + xr;
-  rows[g] = rows[g].slice(0, w - 1) + 'G';
-  return rows;
-};
-
-// Extreme の候補（水・静止プラットフォーム）。{ name, rows, note }。幅は lab.js が GRIDS.one / two で測る
-const extreme = [
-  ['pool-3', pool(3, 1, 2), '水の池に入り、水の中の低いジャンプで、低い天井の下の 1 段上の出口へ上がる（1 回）'],
-  ['pool-4', pool(4, 1, 2), 'pool の池を 4 マスにしたもの（水に入る前と水の中で 2 回跳ぶ）'],
-  ['pool-5', pool(5, 1, 3), 'pool の池を 5 マス、天井を 1 段高くしたもの'],
-  ['pool-6', pool(6, 1, 3), 'pool の池を 6 マス、天井を 1 段高くしたもの'],
-  ['column-33', across(['~'], [3, 3], 2, -1), '低い天井の下の穴の真ん中に水の柱。水で落ちるのを遅らせ、2 回目のジャンプで 1 段上の出口へ'],
-  ['column-23', across(['~'], [2, 3], 2, -1), 'column の柱を入口寄りにしたもの'],
-  ['column-43', across(['~'], [4, 3], 2, -1), 'column の穴を広げたもの'],
-  ['perch-33', across(['p'], [3, 3], 2, 0), '低い天井の下の穴の真ん中に静止プラットフォーム。小ジャンプで乗り、もう一度小ジャンプで出口へ'],
-  ['perch-32', across(['p'], [3, 2], 2, 0), 'perch の出口を近くしたもの'],
-  ['perch-33-up', across(['p'], [3, 3], 2, -1), 'perch の出口を 1 段上にしたもの'],
-  ['perch-23-up', across(['p'], [2, 3], 2, -1), 'perch-up のプラットフォームを入口寄りにしたもの'],
-  ['ledge-33', across(['p'], [3, 3], 2, 1), '静止プラットフォームに乗り、1 段下の出口へ、天井に頭を当てずに跳ぶ'],
-  ['ledge-34', across(['p'], [3, 4], 2, 1), 'ledge の出口を遠くしたもの'],
-  ['ledge-44', across(['p'], [4, 4], 2, 1), 'ledge の穴を両側とも広げたもの'],
-  ['steps-222', across(['p', 'p'], [2, 2, 2], 2, -1), '低い天井の下の静止プラットフォーム 2 つを、小ジャンプで渡って 1 段上の出口へ'],
-  ['steps-232', across(['p', 'p'], [2, 3, 2], 3, -1), 'steps の間を広げ、天井を 1 段高くしたもの'],
-  ['sink-222', across(['~', 'p'], [2, 2, 2], 2, -1), '水の柱で落ちるのを遅らせてから静止プラットフォームへ、そこから 1 段上の出口へ'],
-  // 癒し区間（幅 5〜7）
-  ['pond-4', pool(4, 1, 0), '癒し: 天井の無い水の池の向こう、1 段上の出口へ'],
-  ['pond-6', pool(6, 1, 0), '癒し: pond の池を 6 マスにしたもの'],
-  ['float-33', across(['~'], [3, 3], 2, 1), '癒し: 水の柱で落ちるのを遅らせ、1 段下の出口へ'],
-  ['float-34', across(['~'], [3, 4], 2, 1), '癒し: float の出口を遠くしたもの'],
-  ['hops-222', across(['p', '~'], [2, 2, 2], 2, -1), '癒し: 静止プラットフォームから水の柱を越えて 1 段上の出口へ'],
-].map(([name, rows, note]) => ({
-  name, intent: 'extreme', turn: false, rows, note, grid: ['pool-3', 'pond-4'].includes(name) ? GRIDS.one : GRIDS.two,
-}));
+// 2 回目: ユーザーのサンプル図（2026-12-08）をもとにした型。hops は登る型を 1 段ずつ測るための区切り
+// （{ s: [行, 列], g: [行, 列], dir: 最初に押す向き }。各段の幅の最小を型の幅とする）
+const round2 = [
+  { name: 'wall-3x2', intent: 'hard', grid: GRIDS.two, note: 'サンプル図 Diamond Wall 3x2: 高さ 3・幅 2 の菱型の壁を跳び越える（想定 Hard 癒し）', rows: [
+    '......',
+    '..oo..',
+    '..oo..',
+    '..##..',
+    '..##..',
+    'S.##.G',
+    'EE..XX',
+    '--..--',
+  ] },
+  { name: 'wall-4x2', intent: 'hard', grid: GRIDS.two, note: 'サンプル図 Diamond Wall 4x2: 壁を高さ 4 にしたもの（想定 Hard 難・Extreme 癒し）', rows: [
+    '......',
+    '..oo..',
+    '..oo..',
+    '..##..',
+    '..##..',
+    '..##..',
+    'S.##.G',
+    'EE..XX',
+    '--..--',
+  ] },
+  { name: 'slit-3', intent: 'hard', grid: GRIDS.one, note: 'サンプル図 Diamond Gate 2x3: 上下の菱型の間の高さ 3 の隙間を抜ける（想定 Hard 難・Extreme 癒し）', rows: [
+    '------',
+    '..##..',
+    '..oo..',
+    '..oo..',
+    '..oo..',
+    'S.##.G',
+    'EE..XX',
+    '--..--',
+  ] },
+  { name: 'slit-2', intent: 'hard', grid: GRIDS.one, note: 'サンプル図 Diamond Gate 2x2: 隙間を高さ 2 にしたもの。小ジャンプが要る（想定 Extreme 難）', rows: [
+    '------',
+    '..##..',
+    '..##..',
+    '..oo..',
+    '..oo..',
+    'S.##.G',
+    'EE..XX',
+    '--..--',
+  ] },
+  { name: 'skywalk-3', intent: 'extreme', grid: GRIDS.two, note: 'サンプル図 Platform Skywalk を 3 枚にしたもの', rows: skywalk(3) },
+  { name: 'skywalk-4', intent: 'extreme', grid: GRIDS.two, note: 'サンプル図 Platform Skywalk を 4 枚にしたもの', rows: skywalk(4) },
+  { name: 'skywalk-5', intent: 'extreme', grid: GRIDS.two, note: 'サンプル図 Platform Skywalk: 菱型の天井の下の静止プラットフォーム 5 枚を渡る（想定 Extreme 難）', rows: skywalk(5) },
+  { name: 'vjump', intent: 'hard', grid: GRIDS.two, note: 'サンプル図 V Jump: 菱型の柱の下の V 字の窪みへ降り、底の四角から斜めに抜ける（想定 Extreme 難）', rows: [
+    '.........',
+    '...###...',
+    '...###...',
+    '....#....',
+    'S.oo#oo.G',
+    'EE.ooo.XX',
+    '--#ooo#--',
+    '--#.=.#--',
+  ] },
+  { name: 'rise', intent: 'hard', grid: GRIDS.turn, note: 'サンプル図 Rise Up: 左右の壁の間を、交互にあいた穴から 3 段登る（想定 Hard 癒し）。入口を左に移し、入った向きのまま右へ抜ける', rows: [
+    '#....',
+    '=oooG',
+    '=o#XX',
+    '=ooo=',
+    '=ooo=',
+    '==#o=',
+    '=ooo=',
+    '=ooo=',
+    '=o#==',
+    '.ooo.',
+    'Sooo.',
+    'EEEE.',
+  ], hops: [{ s: [10, 3], g: [7, 3], dir: -1 }, { s: [7, 3], g: [4, 1], dir: 1 }, { s: [4, 1], g: [1, 4], dir: -1 }] },
+  { name: 'rise-p', intent: 'extreme', grid: GRIDS.turn, note: 'サンプル図 Rise Up (Platform): 静止プラットフォームを下からすり抜けて乗り、3 段登る（想定 Extreme 癒し〜難）。入口を左に移したもの', rows: [
+    '#.....',
+    '=#oooG',
+    '=oopXX',
+    '=oo#=-',
+    '=poo=-',
+    '=#oo=-',
+    '=oop=-',
+    '.oo#.-',
+    'Sooo.-',
+    'EEEE.-',
+  ], hops: [{ s: [8, 0], g: [5, 3], dir: 1 }, { s: [5, 3], g: [3, 1], dir: 1 }, { s: [3, 1], g: [1, 5], dir: -1 }] },
+  // ネズミ返し（折り返し専用）。出口 X は、正規の経路の反対側の壁の上に置く（出口の足場が L の字になる）。
+  // X は入口より 5 段以上高くする（4 段だと、型の左の外を 2 段ジャンプで登って X に届く）
+  { name: 'overhang-1x1', intent: 'extreme', turn: true, grid: GRIDS.turn, note: 'サンプル図 Overhang +1x1: 頭上 1 マスのネズミ返し（想定 Extreme 癒し〜難）。壁は四角だけで作り、上に X（返しの 3 段上、2 段ジャンプで乗る）。四角の上に菱型を重ねると、菱型の脇の四角の角に立てて X へ届くので重ねない。X が型の左端だと外から届くので、入口を 2 マス左へ延ばした', rows: [
+    '........',
+    '..X.....',
+    '..=.....',
+    '..=Goo..',
+    '..===o..',
+    'S...oo..',
+    'EEEE....',
+    '........',
+  ] },
+  { name: 'overhang-1x2', intent: 'extreme', turn: true, grid: GRIDS.turn, note: 'サンプル図 Overhang +1x2: 頭上 2 マスのネズミ返し（想定 Extreme 癒し）。今の overhang とほぼ同じ形', rows: [
+    '......',
+    'X.....',
+    '=Goo..',
+    '===o..',
+    '..oo..',
+    'S.oo..',
+    'EE....',
+    '......',
+  ] },
+  { name: 'overhang-1x2d', intent: 'extreme', turn: true, grid: GRIDS.turn, note: 'サンプル図 Overhang +1x2 Diamond: 返しの先端を菱型にして寄りかかれなくしたもの（想定 Extreme 難）', rows: [
+    '.......',
+    'X......',
+    '=G.oo..',
+    '===#o..',
+    '...oo..',
+    '.S.oo..',
+    '=EE....',
+    '.......',
+  ] },
+].map((k) => ({ turn: false, ...k }));
 
 module.exports = [
-  {
-    name: 'skip-1-1',
-    intent: 'hard',
-    turn: false,
-    rows: skip(1, 1),
-    grid: GRIDS.two,
-    note: '低い天井の下で、1 マスの穴を 2 つ、小ジャンプを 2 回続けて越える',
-  },
-  {
-    name: 'skip-1-2',
-    intent: 'hard',
-    turn: false,
-    rows: skip(1, 2),
-    grid: GRIDS.two,
-    note: 'skip の 2 つ目の穴を 2 マスにしたもの',
-  },
-  {
-    name: 'hole',
-    intent: 'hard',
-    turn: false,
-    rows: [
-      '-..........-',
-      '-.........G-',
-      '###ooo##XXXX',
-      'S..ooo......',
-      'EEE.........',
-    ],
-    grid: GRIDS.two,
-    note: '菱型の天井にあいた 3 マスの穴を、2 段ジャンプで斜めに抜けて上の足場へ',
-  },
-  {
-    name: 'shaft',
-    intent: 'hard',
-    turn: false,
-    rows: [
-      '-.#####------',
-      'S..ooo#------',
-      'EEEooo#------',
-      '--=ooo#######',
-      '--=ooooooo...',
-      '--=ooooooo..G',
-      '--=oooooooXXX',
-      '--=.....#..--',
-    ],
-    grid: GRIDS.one,
-    note: '縦穴を落ちながら、空中ジャンプで右の横穴（高さ 3）へ入る',
-  },
-  {
-    name: 'notch',
-    intent: 'hard',
-    turn: false,
-    rows: [
-      '--.##########-',
-      '...oooooooo...',
-      'S..oooooooo..G',
-      'EEEEoooooooXXX',
-      '---=ooo==oo=--',
-      '---=.......=--',
-    ],
-    grid: GRIDS.two,
-    note: '低い天井の下で、1 段下がった足場に降りてから小ジャンプで出口へ上がる',
-  },
-  {
-    name: 'pillar',
-    intent: 'hard',
-    turn: false,
-    rows: [
-      '---.##########.-',
-      '....oooooooooo..',
-      '....oooooooooo..',
-      'S...oooooooooo.G',
-      'EEEEoo=ooo=oXXXX',
-      '---...........--',
-    ],
-    grid: GRIDS.two,
-    note: '天井の下で、1 マスの柱を踏み台にして 2 回跳ぶ（柱の上では止まらない）',
-  },
-  {
-    name: 'window',
-    intent: 'hard',
-    turn: false,
-    rows: [
-      '-........-',
-      '-.......G-',
-      '###..#XXXX',
-      'S........-',
-      'EEE.......',
-    ],
-    grid: GRIDS.one,
-    note: '菱型の天井にあいた 2 マスの穴を、1 回のジャンプで抜けて上の足場へ（Extreme の癒し区間向け）',
-  },
-  {
-    name: 'stairs',
-    intent: 'hard',
-    turn: false,
-    rows: [
-      '------########',
-      '--####........',
-      '..............',
-      '.............G',
-      'S.........XXXX',
-      'EEEE..==......',
-      '---....---....',
-    ],
-    grid: GRIDS.two,
-    note: '段違いの天井の下で、1 段ずつ 2 回上がる（Hard の癒し区間向け）',
-  },
   {
     name: 'climb-test',
     intent: 'extreme',
@@ -222,5 +151,5 @@ module.exports = [
     grid: [range(0, 6, 2), [8], range(8, 12, 2), [16], range(26, 30, 2), [16]],
     note: 'lab.js の動作確認用（水の柱を 3 回跳んで登る）。候補ではない',
   },
-  ...extreme,
+  ...round2,
 ];

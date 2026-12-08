@@ -139,7 +139,7 @@
     },
   };
   // Hard / Extreme は押下回数ではなく、区間の型（SECTIONS）とその並びで難しさを作る。骨組み（普通の足場のつなぎ方）は Easy と同じ。
-  // 型の段階（難配置 / 癒し区間）は、型の変形ごとの実測の幅が bands のどちらに入るかで決まる（tierOf）。
+  // 型の段階（難配置 / 癒し区間）は、型の変形ごとに難易度ごとに手で決めてある（SECTIONS の tiers。tierAt はその何文字目か）。
   // 到達判定（solveCuts）で、クリアできて難配置を飛ばせないものを採る
   const SECTIONED = {
     sectioned: true,
@@ -160,35 +160,24 @@
   };
   MODES.hard = {
     ...SECTIONED,
-    bands: { hard: [3, 5], relief: [9, 11] }, // 幅（tick）の帯
+    tierAt: 0,                        // SECTIONS の tiers の何文字目を見るか
     hard: [3, 5],                     // 難配置の数
     relief: [1, 2],                   // 癒し区間の数
     run: 2,                           // 難配置を続けられる数
     turnRate: 0,                      // 折り返し専用の型を狙う割合
     maxTurns: 0,                      // 折り返し専用の型の上限
-    special: false,                   // 新しいブロック（水・静止プラットフォーム）の型を使うか
     keys: 0,                          // 折り返しに置く鍵の上限
   };
   MODES.extreme = {
     ...SECTIONED,
-    bands: { hard: [3, 3], relief: [5, 7] },
+    tierAt: 1,
     hard: [3, 5],                     // 25×22 に 4 個以上はほぼ入らない（今の型で 400 回中 1 回）。難しさは幅と続け方で出す
     relief: [1, 2],
     run: 3,
     turnRate: 0.25,                   // 今までの Extreme でネズミ返しが 1/3 前後のステージに出た値
     maxTurns: 1,
-    special: true,
     keys: 1,                          // 鍵 1 個ごとに到達判定の状態が 2 倍ほどに増える（2 個で 1 候補 9〜10 秒）。生成時間の基準に合わせた値
   };
-
-  // 幅 width の変形が、難易度 m でどの段階になるか（どちらでもなければ null）
-  function tierOf(width, m) {
-    for (const tier of ['hard', 'relief']) {
-      const [lo, hi] = m.bands[tier];
-      if (width >= lo && width <= hi) return tier;
-    }
-    return null;
-  }
 
   // ---------- 区間の型 ----------
   // Hard / Extreme の経路に組み込む、動ける範囲を絞った地形。右向き（左から入って右へ抜ける）で書き、左向きは左右を反転して使う。
@@ -196,15 +185,16 @@
   //       . 空けておくマス、S 着地場所（空き。テストの開始位置）、G テストのゴール位置（空き）、- 型の外（何を置いてもよい）、
   //       ~ 水、w 水で本体、p 静止プラットフォーム。
   // 本体の周り 8 マスは型の中に収める（型の中は keep になり、飾りの菱型が本体のすぐ横に来ない）。
-  // widths は変形ごとの実測の幅（tick）。tests/17/windows-slow.js で測る（押す時期・離す時期などを独立に ±r tick ずらしても
-  // 必ずクリアできる幅 2r+1）。段階は難易度ごとの帯で決まる（tierOf）。turn の型は入った向きと逆に抜ける（折り返し専用）。
-  // 水・静止プラットフォームを含む型は、special の難易度（Extreme）でだけ使う
+  // tiers は変形ごとの段階で、Hard・Extreme の順に 1 文字ずつ（h 難配置、r 癒し区間、- 使わない）。ユーザーが遊んで決めた。
+  // 目安は 3 段（Hard の癒し < Hard の難配置 = Extreme の癒し < Extreme の難配置）。水・静止プラットフォームを含む変形は Hard では使わない。
+  // 実測の幅（押す時期・離す時期などを独立に ±r tick ずらしても必ずクリアできる幅 2r+1）は tests/17/section-plans.js に持つ。
+  // turn の型は入った向きと逆に抜ける（折り返し専用）。
   const repeat = (ch, n) => ch.repeat(n);
   const SECTIONS = {
     // 落下→空中ジャンプ。天井の手前の縦 2 マスの菱型は、着地場所から天井を越える抜け道を塞ぐ
     drop: {
       turn: false,
-      widths: [3],
+      tiers: ['hh'],
       variants: [[
         '---#------',
         '--.#####.-',
@@ -218,8 +208,8 @@
     // その下の行も空けておく（隙間の下に菱型があると幅が縮む）
     hop: {
       turn: false,
-      widths: [3, 3, 5],
-      // g=4 は幅 5 で、Extreme では癒し区間になる。隙間に深く落ちてから跳んでも抜けられるので、隙間の下をもう 1 行空けておく
+      tiers: ['hh', 'hh', 'hr'],
+      // g=4 は Extreme では癒し区間。隙間に深く落ちてから跳んでも抜けられるので、隙間の下をもう 1 行空けておく
       variants: [2, 3, 4].map((g) => [
         '---.' + repeat('#', g + 2) + '.-',
         '....' + repeat('o', g + 2) + '..',
@@ -233,7 +223,7 @@
     // 上段の足場は天井の外へ 2 マス延ばし、次のジャンプの踏み切りにする
     capped: {
       turn: false,
-      widths: [3, 3, 3],
+      tiers: ['hh', 'hh', 'hh'],
       variants: [1, 2, 3].map((g) => [
         repeat('#', g + 7) + '--',
         '....' + repeat('o', g) + '.....',
@@ -248,7 +238,7 @@
     // X へ跳ぶときに通る、X の上の行も空けておく
     overhang: {
       turn: true,
-      widths: [3],
+      tiers: ['-h'],
       variants: [[
         '-.....--',
         '..X.....',
@@ -262,7 +252,7 @@
     // 広めの菱型ゲート（開口 3 段・穴 3、開口 3 段・穴 4、開口 4 段・穴 4）。ゲートは穴の中央の 2 列
     gate: {
       turn: false,
-      widths: [9, 9, 9],
+      tiers: ['r-', 'r-', 'r-'],
       variants: [[3, 3], [3, 4], [4, 4]].map(([open, pit]) => {
         const w = 6 + pit;
         const gc = 3 + Math.floor((pit - 2) / 2);
@@ -279,8 +269,8 @@
     // 天井まで 2 段空けた小ジャンプ（隙間 g = 3, 4）。hop と同じく隙間の下の行も空けておく
     roomy: {
       turn: false,
-      widths: [9, 11],
-      // g=4 は幅 11。hop の g=4 と同じく、隙間の下をもう 1 行空けておく
+      tiers: ['r-', 'r-'],
+      // g=4 は、hop の g=4 と同じく、隙間の下をもう 1 行空けておく
       variants: [3, 4].map((g) => [
         '----' + repeat('#', g + 2) + '--',
         '....' + repeat('.', g + 2) + '..',
@@ -290,6 +280,172 @@
         '---.' + repeat('.', g) + '.---',
         ...(g === 4 ? ['---.' + repeat('.', g) + '.---'] : []),
       ]),
+    },
+    // 低い天井の下で、1 マスの足場を挟んだ穴（1 マスと 1 マス、1 マスと 2 マス）を小ジャンプ 2 回で越える
+    skip: {
+      turn: false,
+      tiers: ['hh', 'hh'],
+      variants: [1, 2].map((b) => [
+        '---.' + repeat('#', b + 5) + '.-',
+        '....' + repeat('o', b + 5) + '..',
+        'S...' + repeat('o', b + 5) + '.G',
+        'EEEEo==' + repeat('o', b) + 'XXXX',
+        '---.' + repeat('.', b + 4) + '---',
+      ]),
+    },
+    // 菱型の天井にあいた 3 マスの穴を、2 段ジャンプで斜めに抜けて上の足場へ（Hard には難しすぎる）
+    hole: {
+      turn: false,
+      tiers: ['-h'],
+      // 穴を抜ける軌道は天井の 4 段上まで届くので、上を 4 行空けておく。入口の足場は天井の手前へ延ばし、跳び乗る空間を空ける
+      variants: [[
+        '...-..........-',
+        '...-..........-',
+        '...-..........-',
+        '...-.........G-',
+        '...###ooo##XXXX',
+        'S.....ooo......',
+        'EEEEEE.........',
+      ]],
+    },
+    // 縦穴を落ちながら、空中ジャンプで右の横穴（高さ 3）へ入る。遅く跳ぶと縦穴の底近くまで落ちるので、底の下も 1 行空けておく
+    shaft: {
+      turn: false,
+      tiers: ['hh'],
+      // 入口の足場は天井の手前へ延ばし、跳び乗る空間を空ける
+      variants: [[
+        '....#####------',
+        'S....ooo#------',
+        'EEEEEooo#------',
+        '----=ooo#######',
+        '----=ooooooo...',
+        '----=ooooooo..G',
+        '----=oooooooXXX',
+        '----=.....#..--',
+        '----=........--',
+      ]],
+    },
+    // 低い天井の下で、1 段下がった足場に降りてから小ジャンプで出口へ上がる
+    notch: {
+      turn: false,
+      tiers: ['hr'],
+      variants: [[
+        '--.##########-',
+        '...oooooooo...',
+        'S..oooooooo..G',
+        'EEEEoooooooXXX',
+        '---=ooo==oo=--',
+        '---=.......=--',
+      ]],
+    },
+    // 天井の下で、1 マスの柱を踏み台にして 2 回跳ぶ（柱の上では止まらない）
+    pillar: {
+      turn: false,
+      tiers: ['hr'],
+      variants: [[
+        '---.##########.-',
+        '....oooooooooo..',
+        '....oooooooooo..',
+        'S...oooooooooo.G',
+        'EEEEoo=ooo=oXXXX',
+        '---...........--',
+      ]],
+    },
+    // 菱型の天井にあいた 2 マスの穴を、1 回のジャンプで抜けて上の足場へ
+    window: {
+      turn: false,
+      tiers: ['-r'],
+      // 入口の足場は天井の手前へ延ばし、跳び乗る空間を空ける
+      variants: [[
+        '...-........-',
+        '...-.......G-',
+        '...###..#XXXX',
+        'S...........-',
+        'EEEEEE.......',
+      ]],
+    },
+    // 段違いの天井の下で、1 段ずつ 2 回上がる
+    stairs: {
+      turn: false,
+      tiers: ['r-'],
+      variants: [[
+        '------########',
+        '--####........',
+        '..............',
+        '.............G',
+        'S.........XXXX',
+        'EEEE..==......',
+        '---....---....',
+      ]],
+    },
+    // 低い天井の下の穴の途中に水の柱（入口から 3・2・4 マス）。水で落ちるのを遅らせ、2 回目のジャンプで 1 段上の出口へ
+    column: {
+      turn: false,
+      tiers: ['-h', '-h', '-h'],
+      variants: [[3, 3], [2, 3], [4, 3]].map(([a, b]) => {
+        const n = a + 1 + b;
+        const mid = (fill) => repeat(fill, a) + '~' + repeat(fill, b);
+        return [
+          '---.' + repeat('#', n) + '.---',
+          '....' + repeat('o', n) + '....',
+          '....' + repeat('o', n) + '...G',
+          'S...' + mid('o') + 'XXXX',
+          'EEEE' + mid('o') + '.---',
+          '---.' + mid('o') + '.---',
+          '---.' + mid('.') + '.---',
+          '---.' + repeat('.', n) + '.---',
+        ];
+      }),
+    },
+    // 低い天井の下の穴の途中に静止プラットフォーム。小ジャンプで乗り、もう一度跳んで 1 段上の出口へ
+    perch: {
+      turn: false,
+      tiers: ['-r'],
+      variants: [[
+        '---.######.---',
+        '..............',
+        '.............G',
+        'S.....p...XXXX',
+        'EEEE.......---',
+        '---........---',
+        '---........---',
+        '---........---',
+      ]],
+    },
+    // 低い天井の下の穴の途中に水の柱（入口から 3 マス、出口まで 3・4 マス）。水で落ちるのを遅らせ、1 段下の出口へ
+    float: {
+      turn: false,
+      tiers: ['-r', '-r'],
+      variants: [3, 4].map((b) => {
+        const n = 4 + b;
+        const mid = repeat('.', 3) + '~' + repeat('.', b);
+        return [
+          '---.' + repeat('#', n) + '.---',
+          '....' + repeat('.', n) + '....',
+          '....' + repeat('.', n) + '....',
+          'S...' + mid + '....',
+          'EEEE' + mid + '...G',
+          '---.' + mid + 'XXXX',
+          '---.' + mid + '.---',
+          '---.' + repeat('.', n) + '.---',
+          '---.' + repeat('.', n) + '.---',
+        ];
+      }),
+    },
+    // 低い天井の下で、静止プラットフォームから水の柱を越えて 1 段上の出口へ
+    hops: {
+      turn: false,
+      tiers: ['-r'],
+      variants: [[
+        '---.########.---',
+        '................',
+        '...............G',
+        'S.....p..~..XXXX',
+        'EEEE.....~...---',
+        '---......~...---',
+        '---......~...---',
+        '---..........---',
+      ]],
     },
   };
 
@@ -307,12 +463,11 @@
     return shape;
   }
 
-  // 型 kind の変形のうち、難易度 m で段階 tier になるものの添字。水・静止プラットフォームを含む型は m.special のときだけ
+  // 型 kind の変形のうち、難易度 m で段階 tier になるものの添字
   function variantsFor(kind, tier, m) {
-    const def = SECTIONS[kind];
-    if (!m.special && def.variants.some((rows) => rows.some((line) => /[~wp]/.test(line)))) return [];
+    const mark = tier === 'hard' ? 'h' : 'r';
     const out = [];
-    def.widths.forEach((w, i) => { if (tierOf(w, m) === tier) out.push(i); });
+    SECTIONS[kind].tiers.forEach((t, i) => { if (t[m.tierAt] === mark) out.push(i); });
     return out;
   }
 
@@ -688,14 +843,26 @@
     let prev = first;
     let turnsUsed = 0;
     let lastHard = null; // 最後に難配置を置いた直後の状態
-    for (const item of plan) {
+    const kindsOf = (tier) => Object.keys(SECTIONS).filter((k) => !SECTIONS[k].turn && variantsFor(k, tier, m).length > 0);
+    for (let idx = 0; idx < plan.length; idx++) {
+      const item = plan[idx];
       const snap = b.snapshot();
       let placed = null;
-      for (let t = 0; t < m.attempts && !placed; t++) {
-        b.restore(snap);
-        placed = tryItem(item, prev, dir);
+      const tryKindOf = (it) => {
+        for (let t = 0; t < m.attempts && !placed; t++) {
+          b.restore(snap);
+          placed = tryItem(it, prev, dir);
+        }
+      };
+      tryKindOf(item);
+      // 置けなければ、同じ段階の別の種類で試す（直前に置いた種類・次に置く種類とは違うもの）。大きい型が場所に入らないことが多い
+      const before = b.sections.length ? b.sections[b.sections.length - 1].kind : null;
+      const after = plan[idx + 1] ? plan[idx + 1].kind : null;
+      for (const kind of shuffled(kindsOf(item.tier))) {
+        if (placed) break;
+        if (kind !== item.kind && kind !== before && kind !== after) tryKindOf({ ...item, kind });
       }
-      if (!placed) { // 置けなければ打ち切る
+      if (!placed) { // それでも置けなければ打ち切る
         b.restore(snap);
         break;
       }
@@ -1296,7 +1463,7 @@
   self.Randactions = {
     TILE, COLS, ROWS, EMPTY, BLOCK, DIAMOND, GOAL, PLATFORM, MOVER, WATER, KEY, KEYHOLE, WATER_FALL, MAX_KEYS,
     JUMP_SPEED, WATER_JUMP_SPEED, HIT_LEFT, HIT_RIGHT, keysOf, hasSpecial,
-    TICK_MS, JUMP_BUFFER, HIT_BOTTOM, MODES, SECTIONS, tierOf, variantsFor, sectionShape, planSections,
+    TICK_MS, JUMP_BUFFER, HIT_BOTTOM, MODES, SECTIONS, variantsFor, sectionShape, planSections,
     makeRng, newSeed, makeBuilder, decorate, buildStage, buildSections, fallbackStage, generateStage, demoStage,
     collides, touched, resetPlayer, step, solve, solveCuts,
   };

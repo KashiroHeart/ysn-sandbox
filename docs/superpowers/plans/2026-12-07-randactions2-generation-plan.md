@@ -4,7 +4,7 @@
 
 **Goal:** 難易度の割り当てを 1 段上げ（Easy ← 今の Hard、Hard ← 今の Extreme − ネズミ返し＋型）、Extreme を「幅 3 の難配置・水と静止プラットフォームの型・折り返しの鍵とゴールを囲む鍵穴」で作り直す。
 
-**Architecture:** 区間の型（`SECTIONS`）に実測の幅を持たせ、難易度ごとの幅の帯（`bands`）から段階（難配置 / 癒し区間）を決める。今の `buildExtreme` を Hard と Extreme が共用する `buildSections(rng, m)` にし、設定（`MODES.hard` / `MODES.extreme`）だけで振る舞いを変える。型の候補は検証用のスクリプトで幅を測り、`RA2.` コードでユーザーに遊んでもらってから採る。
+**Architecture:** 区間の型（`SECTIONS`）に実測の幅を持たせ、難易度ごとの幅の帯（`bands`）から段階（難配置 / 癒し区間）を決める（2026-12-08 から、段階は変形ごとに手で書く。Task 8 の注記）。今の `buildExtreme` を Hard と Extreme が共用する `buildSections(rng, m)` にし、設定（`MODES.hard` / `MODES.extreme`）だけで振る舞いを変える。型の候補は検証用のスクリプトで幅を測り、`RA2.` コードでユーザーに遊んでもらってから採る。
 
 **Tech Stack:** 素の JavaScript（ビルドなし）、Web Worker。テストは Node 22 の `node --test`。
 
@@ -322,6 +322,8 @@ Expected: PASS。`lab.js` が 1 行を出し、出た `RA2.` コードを `C.dec
 ---
 
 ### Task 8: 採った型を SECTIONS に入れる
+
+**2026-12-08 の変更（ユーザー判断）:** 段階は幅から決めず、変形ごとに `tiers`（Hard・Extreme の順に 1 文字ずつ。h = 難配置、r = 癒し区間、- = 使わない）で手で書く。`MODES` の `bands` と `special`、`tierOf`、型の `widths`・`extreme` はなくし、実測の幅はテストの `PLANS` に移す。難配置に使う変形（h を含む）は本体を持ち抜け道がなく、癒し区間にしか使わない変形は本体を持たない。水・静止プラットフォームを含む変形は Hard の段階を - にする。Task 8 は 1 回目の候補で採った型（Hard の候補すべてと、column・float・hops・perch）で行い、2 回目の候補（サンプル図から）はユーザーの判断のあとで同じ手順で足す。
 
 **Files:**
 - Modify: `examples/17/core.js`（`SECTIONS`）、`tests/17/sections.test.js`（`PLANS`）、`tests/17/plan.test.js`・`build-sections.test.js`（種類の集合）

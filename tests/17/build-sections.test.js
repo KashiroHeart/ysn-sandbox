@@ -13,7 +13,8 @@ for (const mode of ['hard', 'extreme']) {
     if (s) stages.push(s);
   }
 
-  // Extreme は癒し区間に使える型が hop の g=4 だけの間は組み上がりにくい（400 回中 9 回）。型が増えたら 10 に戻す
+  // Extreme は型が大きく（高さ 5〜9 行）、25×22 に 1 段 1 区間ずつしか積めないので組み上がりにくい（400 回中 7 回）。
+  // generateStage は組み上がるまで作り直す（1 回 20ms ほど）。Task 9 の調整で上げる
   const least = mode === 'extreme' ? 5 : 10;
   test(`${mode}: ある程度の割合でステージができる`, () => {
     assert.ok(stages.length >= least, `${stages.length}/400`);
@@ -23,14 +24,14 @@ for (const mode of ['hard', 'extreme']) {
     stages.forEach((s) => assert.deepEqual(checkComposition(s.sections, m), []));
   });
 
-  test(`${mode}: 置いた区間の段階は、その変形の幅で決まる`, () => {
+  test(`${mode}: 置いた区間の段階は、その変形の tiers に書いた段階`, () => {
     stages.forEach((s) => s.sections.forEach((sec) => {
-      assert.equal(R.tierOf(R.SECTIONS[sec.kind].widths[sec.variant], m), sec.tier, `${sec.kind}[${sec.variant}]`);
+      assert.equal(R.SECTIONS[sec.kind].tiers[sec.variant][m.tierAt], sec.tier === 'hard' ? 'h' : 'r', `${sec.kind}[${sec.variant}]`);
     }));
   });
 
   test(`${mode}: 置いた型はそのまま残り、飾りが入り込んでいない`, () => {
-    const solid = { E: R.BLOCK, X: R.BLOCK, '=': R.BLOCK, '#': R.DIAMOND };
+    const solid = { E: R.BLOCK, X: R.BLOCK, '=': R.BLOCK, '#': R.DIAMOND, '~': R.WATER, w: R.WATER, p: R.PLATFORM };
     stages.forEach((s) => s.sections.forEach((sec) => {
       const { rows } = R.sectionShape(R.SECTIONS[sec.kind].variants[sec.variant], sec.dir);
       rows.forEach((line, lr) => [...line].forEach((ch, lc) => {
