@@ -13,9 +13,9 @@ for (const mode of ['hard', 'extreme']) {
     if (s) stages.push(s);
   }
 
-  // Extreme は型が大きく（高さ 5〜9 行）、25×22 に 1 段 1 区間ずつしか積めないので組み上がりにくい（400 回中 7 回）。
-  // generateStage は組み上がるまで作り直す（1 回 20ms ほど）。Task 9 の調整で上げる
-  const least = mode === 'extreme' ? 5 : 10;
+  // 型は高さ 5〜12 行あり、25×22 に 1 段 1 区間ずつしか積めないので組み上がりにくい（2026-12-08 で Hard 62・Extreme 37 / 400）。
+  // generateStage は組み上がるまで作り直す（1 回 20ms ほど）。下限は実測のおよそ半分
+  const least = mode === 'extreme' ? 18 : 30;
   test(`${mode}: ある程度の割合でステージができる`, () => {
     assert.ok(stages.length >= least, `${stages.length}/400`);
   });
