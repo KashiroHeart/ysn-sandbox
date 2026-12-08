@@ -94,41 +94,60 @@ function parse(lines, movers = []) {
 const mirrorRows = (rows) => rows.map((line) => [...line].reverse().join(''));
 
 // 入力の台本を流す。plan は [t1, h1, t2, h2, …, tn, hn]（押下 n 回）か、その末尾に切り返しの tick u を足したもの（奇数長）。
-// tick 0 から dir の向きを押し続け、tick ti でスペースを押して hi tick 後に離す。u があれば tick u で向きを逆にする
+// tick 0 から dir の向きを押し続け、tick ti でスペースを押して hi tick 後に離す。u があれば tick u で向きを逆にする。
+// 止まる・何度も向きを変える台本は { first, jumps: [t1, h1, …], moves: [u1, d1, u2, d2, …] } と書く。tick 0 から
+// first × dir の向きを押し（first は 1・0・-1。0 は何も押さない。省くと 1）、tick ui から di × dir にする
 function runPlan(stage, plan, dir) {
+  const { first = 1, jumps, moves } = Array.isArray(plan) ? arrayPlan(plan) : plan;
   const p = R.resetPlayer(stage, {});
   const input = { left: false, right: false, jump: false, queue: 0 };
-  const n = Math.floor(plan.length / 2);
-  const turn = plan.length % 2 ? plan[plan.length - 1] : null;
-  let d = dir;
+  const n = Math.floor(jumps.length / 2);
+  let d = first * dir;
   for (let k = 0; k < 400; k++) {
-    if (k === turn) d = -dir;
+    for (let j = 0; j < moves.length; j += 2) if (k === moves[j]) d = moves[j + 1] * dir;
     input.left = d < 0;
     input.right = d > 0;
     for (let j = 0; j < n; j++) {
-      if (k === plan[2 * j]) {
+      if (k === jumps[2 * j]) {
         input.jump = true;
         input.queue = R.JUMP_BUFFER;
       }
     }
-    for (let j = 0; j < n; j++) if (k === plan[2 * j] + plan[2 * j + 1]) input.jump = false;
+    for (let j = 0; j < n; j++) if (k === jumps[2 * j] + jumps[2 * j + 1]) input.jump = false;
     const r = R.step(stage, p, input);
     if (r) return r;
   }
   return null;
 }
 
-// plan の各値を独立に -r〜+r ずらした全格子点のうち、クリアできない点の数
+// 配列の台本を { jumps, moves } に直す
+function arrayPlan(plan) {
+  const odd = plan.length % 2 === 1;
+  return { jumps: odd ? plan.slice(0, -1) : plan, moves: odd ? [plan[plan.length - 1], -1] : [] };
+}
+
+// 台本のうち、幅を測るときにずらす値の並び（押下の時期と長さ、向きを変える時期）と、その並びから台本を作り直す関数
+function planValues(plan) {
+  if (Array.isArray(plan)) return { values: plan, make: (v) => v };
+  const n = plan.jumps.length;
+  return {
+    values: [...plan.jumps, ...plan.moves.filter((_, i) => i % 2 === 0)],
+    make: (v) => ({ ...plan, jumps: v.slice(0, n), moves: plan.moves.map((x, i) => (i % 2 === 0 ? v[n + i / 2] : x)) }),
+  };
+}
+
+// plan の各値（planValues）を独立に -r〜+r ずらした全格子点のうち、クリアできない点の数
 function hypercubeFails(stage, plan, r, dir) {
+  const { values, make } = planValues(plan);
   let fails = 0;
   const cur = [];
   const visit = (i) => {
-    if (i === plan.length) {
-      if (runPlan(stage, cur, dir) !== 'clear') fails++;
+    if (i === values.length) {
+      if (runPlan(stage, make(cur), dir) !== 'clear') fails++;
       return;
     }
     for (let o = -r; o <= r; o++) {
-      cur[i] = plan[i] + o;
+      cur[i] = values[i] + o;
       visit(i + 1);
     }
   };
@@ -217,4 +236,4 @@ function measure(rows, grid, dir = 1) {
   return { width: best.r < 0 ? 0 : 2 * best.r + 1, center: best.center };
 }
 
-module.exports = { R, C, parse, hashGrid, snapshot, stageFromRows, mirrorRows, runPlan, hypercubeFails, checkComposition, range, GRIDS, measure };
+module.exports = { R, C, parse, hashGrid, snapshot, stageFromRows, mirrorRows, runPlan, planValues, hypercubeFails, checkComposition, range, GRIDS, measure };

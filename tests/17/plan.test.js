@@ -34,6 +34,10 @@ test('variantsFor は変形の tiers の、難易度の文字で段階を引く'
   assert.deepEqual(R.variantsFor('hole', 'hard', R.MODES.extreme), [0]);
   assert.deepEqual(R.variantsFor('gate', 'relief', R.MODES.hard), [0, 1, 2]);
   assert.deepEqual(R.variantsFor('gate', 'relief', R.MODES.extreme), []);
+  // 折り返し専用の型にも段階がある（overhang の頭上 2 マスは Extreme の癒し区間）
+  assert.deepEqual(R.variantsFor('overhang', 'relief', R.MODES.extreme), [0]);
+  assert.deepEqual(R.variantsFor('overhang', 'hard', R.MODES.extreme), [1, 2]);
+  assert.deepEqual(R.variantsFor('overhang', 'hard', R.MODES.hard), []);
 });
 
 const turnKinds = Object.keys(R.SECTIONS).filter((k) => R.SECTIONS[k].turn);
@@ -65,10 +69,13 @@ for (const mode of ['hard', 'extreme']) {
     assert.deepEqual([...hard].sort(), range(m.hard[0], m.hard[1]));
     assert.deepEqual([...relief].sort(), range(m.relief[0], m.relief[1]));
     const expect = {
-      hard: { hard: ['capped', 'drop', 'hop', 'notch', 'pillar', 'shaft', 'skip'], relief: ['gate', 'roomy', 'stairs'] },
+      hard: {
+        hard: ['capped', 'drop', 'hop', 'notch', 'pillar', 'shaft', 'skip', 'slit', 'wall'],
+        relief: ['gate', 'rise', 'roomy', 'stairs', 'wall'],
+      },
       extreme: {
-        hard: ['capped', 'column', 'drop', 'hole', 'hop', 'shaft', 'skip'],
-        relief: ['float', 'hop', 'hops', 'notch', 'perch', 'pillar', 'window'],
+        hard: ['capped', 'column', 'drop', 'hole', 'hop', 'shaft', 'skip', 'skywalk', 'slit', 'vjump'],
+        relief: ['float', 'hop', 'hops', 'notch', 'perch', 'pillar', 'rise', 'slit', 'wall', 'window'],
       },
     }[mode];
     assert.deepEqual([...kinds.hard].sort(), expect.hard);

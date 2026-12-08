@@ -234,20 +234,47 @@
         'EEEE' + repeat('.', g + 5),
       ]),
     },
-    // ネズミ返し。折り返し専用で、ネズミ返しの上から X（出口）へ跳び、逆向きへ進む。反対側は菱型と四角で塞ぐ。
-    // X へ跳ぶときに通る、X の上の行も空けておく
+    // ネズミ返し。折り返し専用で、返しの上の G から X（出口）へ跳び、逆向きへ進む。X は正規の経路の反対側の壁の上に置き、
+    // 出口の足場を L の字にする。X は入口より 5 段以上高くする（4 段だと、型の外を 2 段ジャンプで登って X に届く）。
+    // 入口の足場は X より 2 マス手前まで延ばす（X が型の端だと型の外から届き、入口の真上が壁だと跳び乗る空間がない）
     overhang: {
       turn: true,
-      tiers: ['-h'],
-      variants: [[
-        '-.....--',
-        '..X.....',
-        '..#Gooo.',
-        '..#==o..',
-        '...ooo..',
-        'S..ooo..',
-        'EEEE....',
-      ]],
+      // 頭上 2 マス（Extreme の癒し区間。平均の難しさが上がったので難配置から下げた）、頭上 1 マス、頭上 2 マスで先端が菱型
+      tiers: ['-r', '-h', '-h'],
+      variants: [
+        [
+          '........',
+          '..X.....',
+          '..=G....',
+          '..===...',
+          '........',
+          '..S.....',
+          'EEEE....',
+          '........',
+        ],
+        // 壁は四角だけで作る（四角の上に菱型を重ねると、菱型の脇の四角の角に立てて X へ届く）
+        [
+          '........',
+          '..X.....',
+          '..=.....',
+          '..=Goo..',
+          '..===o..',
+          'S...oo..',
+          'EEEE....',
+          '........',
+        ],
+        // 返しの先端を菱型にして、寄りかかれなくしたもの
+        [
+          '.........',
+          '..X......',
+          '..=G.oo..',
+          '..===#o..',
+          '.....oo..',
+          '...S.oo..',
+          'EEEEE....',
+          '.........',
+        ],
+      ],
     },
     // 広めの菱型ゲート（開口 3 段・穴 3、開口 3 段・穴 4、開口 4 段・穴 4）。ゲートは穴の中央の 2 列
     gate: {
@@ -446,6 +473,96 @@
         '---......~...---',
         '---..........---',
       ]],
+    },
+    // 菱型の壁（高さ 3・4、幅 2）を跳び越える。真上に跳んでから前へ動くと越えやすい
+    wall: {
+      turn: false,
+      tiers: ['r-', 'hr'],
+      variants: [3, 4].map((h) => [
+        '......',
+        h === 3 ? '......' : '..oo..',
+        h === 3 ? '......' : '..oo..',
+        ...Array.from({ length: h - 1 }, () => '..##..'),
+        'S.##.G',
+        'EE..XX',
+        '--..--',
+      ]),
+    },
+    // 上下の菱型の間の隙間（高さ 3・2）を抜ける。高さ 2 は小ジャンプが要る
+    slit: {
+      turn: false,
+      tiers: ['hr', '-h'],
+      variants: [3, 2].map((g) => [
+        '------',
+        ...Array.from({ length: 4 - g }, () => '..##..'),
+        ...Array.from({ length: g }, () => '..oo..'),
+        'S.##.G',
+        'EE..XX',
+        '--..--',
+      ]),
+    },
+    // 菱型の天井の下の静止プラットフォーム（3・4・5 枚）を渡る
+    skywalk: {
+      turn: false,
+      tiers: ['-h', '-h', '-h'],
+      variants: [3, 4, 5].map((n) => [
+        '..' + repeat('#', n + 2) + '..',
+        '..o' + repeat('p', n) + 'o..',
+        '..' + repeat('o', n + 2) + '..',
+        '..' + repeat('o', n + 2) + '..',
+        'S.' + repeat('#', n + 2) + '.G',
+        'EE' + repeat('.', n + 2) + 'XX',
+        '--' + repeat('.', n + 2) + '--',
+      ]),
+    },
+    // 菱型の柱の下の V 字の窪みへ降り、底の四角から斜めに抜ける
+    vjump: {
+      turn: false,
+      tiers: ['-h'],
+      variants: [[
+        '.........',
+        '...###...',
+        '...###...',
+        '....#....',
+        'S.oo#oo.G',
+        'EE.ooo.XX',
+        '--#ooo#--',
+        '--#.=.#--',
+      ]],
+    },
+    // 左右の壁の間を、交互にあいた穴から 3 段登る（四角だけ・静止プラットフォームをすり抜けて乗るもの）。
+    // 入口は左下で、入った向きのまま右上へ抜ける。入口の足場は壁の手前へ延ばし、跳び乗る空間を空ける
+    rise: {
+      turn: false,
+      tiers: ['r-', '-r'],
+      variants: [
+        [
+          '--#....',
+          '--=...G',
+          '--=.#XX',
+          '--=...=',
+          '--=...=',
+          '--==#.=',
+          '--=...=',
+          '..=...=',
+          '..=.#==',
+          '.......',
+          '..S....',
+          'EEEEEE.',
+        ],
+        [
+          '--#.....',
+          '--=#...G',
+          '--=..pXX',
+          '--=..#=-',
+          '--=p..=-',
+          '..=#..=-',
+          '..=..p=-',
+          '.....#.-',
+          '..S....-',
+          'EEEEEE.-',
+        ],
+      ],
     },
   };
 
@@ -767,7 +884,7 @@
     const { grid, keep, int } = b;
     const plan = planSections(rng, m);
     const wantTurn = rng() < m.turnRate;
-    const turnKinds = Object.keys(SECTIONS).filter((k) => SECTIONS[k].turn && variantsFor(k, 'hard', m).length > 0);
+    const turnKinds = (tier) => Object.keys(SECTIONS).filter((k) => SECTIONS[k].turn && variantsFor(k, tier, m).length > 0);
 
     const len0 = int(m.firstLen[0], m.firstLen[1]);
     const fromLeft = rng() < 0.5;
@@ -809,10 +926,10 @@
               if (dd !== d) b.turns.push(turnAt(p, d)); // 後ろ向きに置いた = p で折り返した
               return placed;
             }
-            // 次の難配置が置けないときは、代わりに折り返し専用の型を試す（maxTurns 回まで）
-            if (dd === d && item.tier === 'hard' && wantTurn && turnsUsed < m.maxTurns) {
-              for (const kind of shuffled(turnKinds)) {
-                const turn = tryKind(p, d, kind, 'hard');
+            // 次の区間が置けないときは、代わりに同じ段階の折り返し専用の型を試す（maxTurns 回まで）
+            if (dd === d && wantTurn && turnsUsed < m.maxTurns) {
+              for (const kind of shuffled(turnKinds(item.tier))) {
+                const turn = tryKind(p, d, kind, item.tier);
                 if (turn) {
                   turnsUsed++;
                   const { section, exit } = turn;

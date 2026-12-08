@@ -20,7 +20,8 @@ function ringOk(rows) {
   }));
 }
 
-// 登る型（hops つき）を 1 段ずつ測る。段ごとに S と G を置き直し、最初に押す向き dir で測る。型の幅は各段の幅の最小
+// 登る型（hops つき）を 1 段ずつ測る。段ごとに S と G を置き直し、最初に押す向き dir で測る。型の幅は各段の幅の最小。
+// 段の G に空中で触れてもその段はクリアになるので、次の段に着地できるかまでは確かめない（目安）
 function measureHops(k) {
   const physical = (rows, dir) => (dir > 0 ? measure(rows, k.grid, 1) : measure(mirrorRows(rows), k.grid, -1));
   const results = k.hops.map(({ s, g, dir }) => {

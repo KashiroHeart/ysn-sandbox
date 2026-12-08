@@ -323,7 +323,7 @@ Expected: PASS。`lab.js` が 1 行を出し、出た `RA2.` コードを `C.dec
 
 ### Task 8: 採った型を SECTIONS に入れる
 
-**2026-12-08 の変更（ユーザー判断）:** 段階は幅から決めず、変形ごとに `tiers`（Hard・Extreme の順に 1 文字ずつ。h = 難配置、r = 癒し区間、- = 使わない）で手で書く。`MODES` の `bands` と `special`、`tierOf`、型の `widths`・`extreme` はなくし、実測の幅はテストの `PLANS` に移す。難配置に使う変形（h を含む）は本体を持ち抜け道がなく、癒し区間にしか使わない変形は本体を持たない。水・静止プラットフォームを含む変形は Hard の段階を - にする。Task 8 は 1 回目の候補で採った型（Hard の候補すべてと、column・float・hops・perch）で行い、2 回目の候補（サンプル図から）はユーザーの判断のあとで同じ手順で足す。
+**2026-12-08 の変更（ユーザー判断）:** 段階は幅から決めず、変形ごとに `tiers`（Hard・Extreme の順に 1 文字ずつ。h = 難配置、r = 癒し区間、- = 使わない）で手で書く。`MODES` の `bands` と `special`、`tierOf`、型の `widths`・`extreme` はなくし、実測の幅はテストの `PLANS` に移す。難配置に使う変形（h を含む）は本体を持ち抜け道がなく、癒し区間にしか使わない変形は本体を持たない。水・静止プラットフォームを含む変形は Hard の段階を - にする。Task 8 は 1 回目の候補で採った型（Hard の候補すべてと、column・float・hops・perch）で行い、2 回目の候補（サンプル図から）はユーザーの判断のあとで同じ手順で足す。2 回目の候補はすべて採り（2026-12-08）、wall・slit・skywalk・vjump・rise を足し、overhang を 3 変形（頭上 2 マスは Extreme の癒し区間）に置き換えた。折り返し専用の型も癒し区間として置けるようにし、テストの台本に `{ first, jumps, moves }`（止まる・何度も向きを変える）の形を足した。
 
 **Files:**
 - Modify: `examples/17/core.js`（`SECTIONS`）、`tests/17/sections.test.js`（`PLANS`）、`tests/17/plan.test.js`・`build-sections.test.js`（種類の集合）

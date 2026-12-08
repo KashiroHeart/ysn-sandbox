@@ -132,3 +132,17 @@ test('各型は左右どちら向きでも、中央でも端でも、クリア�
     }
   }
 }));
+
+// 入口へ跳ぶ空間（linkZones）が型自身の四角・菱型にかかると、その変形は盤面のどこにも置けない
+test('各型は空の盤面で、左右どちら向きにも足場から置ける', () => each((kind, k, rows, i) => {
+  for (const dir of [1, -1]) {
+    let ok = 0;
+    for (let seed = 1; seed <= 20 && !ok; seed++) {
+      const b = R.makeBuilder(R.makeRng(seed));
+      const prev = { c: dir > 0 ? 2 : R.COLS - 5, r: 12 + (seed % 8), len: 3 };
+      b.addPlat(prev);
+      if (b.placeSection(prev, dir, kind, i, R.MODES.extreme, 'hard')) ok++;
+    }
+    assert.ok(ok > 0, `${kind}[${i}] dir=${dir}`);
+  }
+}));

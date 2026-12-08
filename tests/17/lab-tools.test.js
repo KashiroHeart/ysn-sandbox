@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
-const { R, C, stageFromRows, runPlan, measure, GRIDS } = require('./helpers.js');
+const { R, C, stageFromRows, mirrorRows, runPlan, measure, GRIDS } = require('./helpers.js');
 
 // 水の柱を 3 回跳んで登り、右上の出口へ抜ける小さな型（押下 3 回の台本の確かめ用）
 const CLIMB = [
@@ -42,7 +42,16 @@ test('runPlan の 2・4・5 要素の台本は今までどおり（drop・capped
   const at = (rows) => stageFromRows(rows, Math.floor((R.COLS - rows[0].length) / 2), 6);
   assert.equal(runPlan(at(R.SECTIONS.drop.variants[0]), [43, 5], 1), 'clear');
   assert.equal(runPlan(at(R.SECTIONS.capped.variants[0]), [28, 6, 8, 16], 1), 'clear');
-  assert.equal(runPlan(at(R.SECTIONS.overhang.variants[0]), [28, 4, 38, 16, 46], 1), 'clear');
+  assert.equal(runPlan(at(R.SECTIONS.overhang.variants[0]), [12, 4, 22, 16, 30], 1), 'clear');
+});
+
+test('runPlan の { jumps, moves } の台本は、止まってから動ける（wall）', () => {
+  const at = (rows) => stageFromRows(rows, Math.floor((R.COLS - rows[0].length) / 2), 6);
+  const wall = at(R.SECTIONS.wall.variants[0]);
+  assert.equal(runPlan(wall, { first: 0, jumps: [4, 12, 22, 12], moves: [18, 1] }, 1), 'clear');
+  assert.notEqual(runPlan(wall, { jumps: [4, 12, 22, 12], moves: [] }, 1), 'clear'); // 押し続けると菱型に当たる
+  // 左向きは moves の向きも反転する
+  assert.equal(runPlan(at(mirrorRows(R.SECTIONS.wall.variants[0])), { first: 0, jumps: [4, 12, 22, 12], moves: [18, 1] }, -1), 'clear');
 });
 
 test('measure は drop で幅 3、gate で幅 9 を返す', { timeout: 600000 }, () => {
