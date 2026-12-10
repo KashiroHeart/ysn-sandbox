@@ -16,7 +16,7 @@
   画面は .app[data-screen] で切り替える（main.js）。
     title = タイトル（背景でランダムなステージを流す）、play = プレイ中、pause = ポーズ、miss / clear = 結果ダイアログ、
     menu = Custom Mode のメニュー、show-code / load-code = コードの表示・読み込み、edit = 編集画面
-  タイトルの Easy / Hard / Extreme（data-mode）で難易度を選ぶ。ステージは worker.js が先回りして作る（Extreme は別の Worker）。
+  タイトルの Easy / Hard / Extreme（data-mode）で難易度を選ぶ。ステージは worker.js が先回りして作る（難易度ごとに別の Worker）。
   Custom Mode はロード中のステージを custom.js の形で持ち、localStorage に保存する。
   編集画面の Test play はテスト開始位置（無ければスタート）から始まり、ミス・クリアで 1 秒後に編集画面へ戻る。
   プレイ中の Esc と左下のボタン（#play-back）は、難易度・メニューの Play ではポーズ（#pause）を開き、Test play では編集画面へ戻る。
