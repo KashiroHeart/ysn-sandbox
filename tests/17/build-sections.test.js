@@ -61,3 +61,14 @@ for (const mode of ['hard', 'extreme']) {
     });
   });
 }
+
+// 置けなかった癒し区間の代わりに、癒し区間の段階を持つ折り返し専用の型（overhang の頭上 2 マス）が置かれることがある
+test('extreme: 折り返し専用の型が癒し区間としても置かれる', () => {
+  const m = R.MODES.extreme;
+  let found = 0;
+  for (let seed = 1; seed <= 400 && !found; seed++) {
+    const s = R.buildSections(R.makeRng(seed), m);
+    if (s && s.sections.some((x) => R.SECTIONS[x.kind].turn && x.tier === 'relief')) found++;
+  }
+  assert.ok(found > 0);
+});

@@ -358,6 +358,8 @@ Hard・Extreme それぞれで、難配置に使える種類が 6 種以上、�
 
 ### Task 9: 受け入れ基準に合わせて調整し、仕上げる
 
+**2026-12-10 の最終レビューでの変更:** 鍵の上限は 1 個（Task 2 の表・Task 4 の「3 個まで」から変更。設計書 15 章）。生成の時間の上限は「経過時間＋最も遅かった候補 1 つの時間」で判断する。ゴールの隣に水・静止プラットフォームがある候補と、前の区間の中に鍵穴が入る候補は捨てる。
+
 **Files:**
 - Modify: `examples/17/core.js`（`MODES.hard`・`MODES.extreme` の調整できる値）、`tests/17/stats.js`
 - Modify: `docs/superpowers/specs/2026-12-07-randactions2-generation-design.md`（末尾に「実装時の変更」の章）、`examples/17/core.js` 冒頭・`index.html` のコメント

@@ -174,7 +174,7 @@
     hard: [3, 5],                     // 25×22 に 4 個以上はほぼ入らない（今の型で 400 回中 1 回）。難しさは幅と続け方で出す
     relief: [1, 2],
     run: 3,
-    turnRate: 0.25,                   // 今までの Extreme でネズミ返しが 1/3 前後のステージに出た値
+    turnRate: 0.5,                    // 0.25 では難配置のネズミ返しが 5% のステージにしか出なかった（2026-12-10）。上げると組み上がりも増える
     maxTurns: 1,
     keys: 1,                          // 鍵 1 個ごとに到達判定の状態が 2 倍ほどに増える（2 個で 1 候補 9〜10 秒）。生成時間の基準に合わせた値
   };
@@ -183,7 +183,7 @@
   // Hard / Extreme の経路に組み込む、動ける範囲を絞った地形。右向き（左から入って右へ抜ける）で書き、左向きは左右を反転して使う。
   // 記号: E 入口の足場、X 出口の足場、= ほかの四角、# 菱型、o 本体（意図した軌道が必ず通る空き。抜け道の判定に使う）、
   //       . 空けておくマス、S 着地場所（空き。テストの開始位置）、G テストのゴール位置（空き）、- 型の外（何を置いてもよい）、
-  //       ~ 水、w 水で本体、p 静止プラットフォーム。
+  //       ~ 水、w 水で本体（今の型では使っていない）、p 静止プラットフォーム。
   // 本体の周り 8 マスは型の中に収める（型の中は keep になり、飾りの菱型が本体のすぐ横に来ない）。
   // tiers は変形ごとの段階で、Hard・Extreme の順に 1 文字ずつ（h 難配置、r 癒し区間、- 使わない）。ユーザーが遊んで決めた。
   // 目安は 3 段（Hard の癒し < Hard の難配置 = Extreme の癒し < Extreme の難配置）。水・静止プラットフォームを含む変形は Hard では使わない。
@@ -1006,6 +1006,12 @@
       keys++;
     }
     if (keys > 0) {
+      // 鍵穴で埋められない水・静止プラットフォームがゴールの隣にあると、鍵を残したまま触れられる。
+      // 最後の区間より前の区間の空きに鍵穴が入ると、その型の形が変わる。どちらも候補ごと捨てる
+      const earlier = new Set(sections.slice(0, -1).flatMap((s) => s.cells));
+      const ok = b.eachCell(goal.c - 1, goal.r - 1, goal.c + 1, goal.r + 1, (i) =>
+        grid[i] !== WATER && grid[i] !== PLATFORM && !(grid[i] === EMPTY && earlier.has(i)));
+      if (!ok) return null;
       b.eachCell(goal.c - 1, goal.r - 1, goal.c + 1, goal.r + 1, (i) => {
         if (grid[i] === EMPTY) {
           grid[i] = KEYHOLE;
@@ -1512,14 +1518,19 @@
     let best = null;
     let bestD = Infinity;
     let tries = 0;
+    // Hard / Extreme で候補 1 つ（組み上げと solveCuts）にかかった最長の時間。次の候補で budgetMs を越えそうなら始めない
+    // （鍵のある Extreme の solveCuts は 1 回で数秒かかる）
+    let slowest = 0;
     for (let built = 0; built < 2000 && tries < maxTries; built++) {
-      if (tries > 0 && now() - t0 > budgetMs) break;
+      if (tries > 0 && now() - t0 + slowest > budgetMs) break;
       if (sectioned) {
         // クリアできて、抜け道のある難配置が最も少ないもの（0 個になったらそこで決める）を採る
+        const t1 = now();
         const s = buildSections(rng, m);
         if (!s) continue;
         tries++;
         const r = solveCuts(s);
+        slowest = Math.max(slowest, now() - t1);
         if (r.overflow || r.presses === Infinity) continue;
         const d = r.bypassed.length;
         if (d < bestD) {
@@ -1534,7 +1545,7 @@
       const s = buildStage(rng, m);
       if (!s) continue;
       tries++;
-      // Easy は上限を超えた時点で打ち切る。Hard はクリアできることも確かめたいので最後まで探す
+      // 押下回数の上限が有限なら、上限を超えた時点で打ち切る（今の Easy は上限なしで、クリアできることも確かめる）
       const p = solve(s, hi === Infinity ? Infinity : hi);
       if (p === null || p === Infinity) continue;
       const d = p < lo ? lo - p : p > hi ? p - hi : 0;

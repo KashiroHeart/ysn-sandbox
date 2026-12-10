@@ -59,8 +59,12 @@ test('鍵穴はゴールの 8 近傍の空きを埋め、鍵が無ければ鍵�
       assert.equal(count(s, R.KEYHOLE), 0);
       return;
     }
-    assert.ok(neighbors(s).every((i) => s.grid[i] !== R.EMPTY), 'ゴールの隣に空きがある');
+    // 水・静止プラットフォームは鍵穴で埋められず、そこからゴールに触れられる
+    assert.ok(neighbors(s).every((i) => ![R.EMPTY, R.WATER, R.PLATFORM].includes(s.grid[i])), 'ゴールの隣に空き・水・静止プラットフォームがある');
     assert.ok(count(s, R.KEYHOLE) > 0);
+    // 最後の区間より前の区間の中には鍵穴を置かない（型の形が変わる）
+    const earlier = new Set(s.sections.slice(0, -1).flatMap((x) => x.cells));
+    assert.ok([...earlier].every((i) => s.grid[i] !== R.KEYHOLE), '前の区間の中に鍵穴がある');
   });
 });
 
